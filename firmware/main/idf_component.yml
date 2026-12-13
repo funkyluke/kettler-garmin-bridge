@@ -1,0 +1,6 @@
+dependencies:
+  # Ab ESP-IDF 6 ist cJSON nicht mehr im IDF enthalten.
+  espressif/cjson:
+    version: "^1.7.19"
+    rules:
+      - if: "idf_version >=6.0"
