@@ -11,3 +11,6 @@ idf_component_register(
     INCLUDE_DIRS "."
     REQUIRES ${kb_requires}
 )
+
+# Siehe ble.c: Doppelverbindungs-Pruefung von NimBLE fuer die HF-Verbindung umgehen
+target_link_libraries(${COMPONENT_LIB} INTERFACE "-Wl,--wrap=ble_hs_conn_find_by_addr")

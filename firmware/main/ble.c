@@ -75,6 +75,26 @@ static void start_advertising(void);
 static void start_scan(void);
 static volatile bool s_standby;
 
+/* ---- Zweite Identitaet fuer die HF-Verbindung ----
+ * Die Uhr ist schon als Zentrale mit uns verbunden (Sensor) und schickt ueber diese Verbindung
+ * keine HF. Sie liefert HF aber an jede Zentrale, die sich neu mit ihr verbindet. Deshalb baut die
+ * Bridge die HF-Verbindung mit einer eigenen zufaelligen statischen Adresse auf, fuer die Uhr ein
+ * zweites Geraet. NimBLE verweigert sonst jede zweite Verbindung zur selben Peer-Adresse
+ * (ble_gap_connect -> BLE_HS_EDONE); diese Pruefung wird nur waehrend unseres Connect-Aufrufs
+ * per Linker-Wrap (-Wl,--wrap=ble_hs_conn_find_by_addr) uebersprungen. */
+struct ble_hs_conn;
+struct ble_hs_conn *__real_ble_hs_conn_find_by_addr(const ble_addr_t *addr);
+static volatile bool s_bypass_dup_check;
+static bool s_have_rnd_addr;
+
+struct ble_hs_conn *__wrap_ble_hs_conn_find_by_addr(const ble_addr_t *addr)
+{
+    if (s_bypass_dup_check) {
+        return NULL;
+    }
+    return __real_ble_hs_conn_find_by_addr(addr);
+}
+
 /* ================= GATT-Server ================= */
 
 static int chr_read_cb(uint16_t conn, uint16_t attr, struct ble_gatt_access_ctxt *ctxt, void *arg)
@@ -509,7 +529,10 @@ static int central_gap_event(struct ble_gap_event *ev, void *arg)
         }
         ble_gap_disc_cancel();
         hr_set_status("HF-Quelle im Scan gefunden, verbinde");
-        int rc = ble_gap_connect(s_own_addr_type, &ev->disc.addr, 10000, NULL, central_gap_event, NULL);
+        uint8_t own = s_have_rnd_addr ? BLE_OWN_ADDR_RANDOM : s_own_addr_type;
+        s_bypass_dup_check = s_have_rnd_addr;
+        int rc = ble_gap_connect(own, &ev->disc.addr, 10000, NULL, central_gap_event, NULL);
+        s_bypass_dup_check = false;
         if (rc) {
             ESP_LOGW(TAG, "connect: %d", rc);
             start_scan();
@@ -585,6 +608,14 @@ static void on_sync(void)
 {
     ble_hs_util_ensure_addr(0);
     ble_hs_id_infer_auto(0, &s_own_addr_type);
+    if (s_own_addr_type == BLE_OWN_ADDR_PUBLIC) {
+        ble_addr_t rnd;
+        if (ble_hs_id_gen_rnd(0, &rnd) == 0 && ble_hs_id_set_rnd(rnd.val) == 0) {
+            s_have_rnd_addr = true;
+            ESP_LOGI(TAG, "HF-Identitaet: %02x:%02x:%02x:%02x:%02x:%02x (random static)",
+                     rnd.val[5], rnd.val[4], rnd.val[3], rnd.val[2], rnd.val[1], rnd.val[0]);
+        }
+    }
     start_advertising();
     start_scan();
 }
