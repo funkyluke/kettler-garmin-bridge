@@ -1,0 +1,24 @@
+#pragma once
+
+#include <stdint.h>
+#include "esp_err.h"
+
+typedef struct {
+    float rpm;            /* Kurbel-Umdrehungen pro Minute (0 bei Stillstand) */
+    int level;            /* Bremsstufe 1..16 */
+    float power_w;        /* mechanische Leistung fuer Garmin */
+    float speed_kmh;      /* Kettler-Geschwindigkeit */
+    uint16_t crank_revs;  /* kumulativ, fuer BLE (laeuft ueber) */
+    uint16_t crank_time;  /* Zeit des letzten Kurbel-Ereignisses, 1/1024 s */
+    uint32_t wheel_revs;  /* kumulativ, virtuelles Rad fuer CSC */
+    uint16_t wheel_time;  /* Zeit des letzten Rad-Ereignisses, 1/1024 s */
+    int wiper_mv;
+    int ref_mv;
+    float ratio;          /* Schleifer / Pot+ (gefiltert) */
+} sensors_snapshot_t;
+
+esp_err_t sensors_init(void);
+void sensors_get(sensors_snapshot_t *out);
+
+/* Mittelt das Poti-Verhaeltnis ueber duration_ms (fuer die Lernfunktion). */
+float sensors_average_ratio(uint32_t duration_ms);

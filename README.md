@@ -15,11 +15,28 @@ Aus dem kJ-Zähler des Kettler kalibriert (siehe `docs/kalibrierung/`):
 ## Struktur
 - `docs/hardware/` – Schaltplan, Pinbelegung, Teileliste
 - `docs/kalibrierung/` – Messdaten und Fit des Leistungsmodells
-- `firmware/` – ESP-IDF-Projekt (folgt)
+- `firmware/` – ESP-IDF-Projekt (v5.3, NimBLE)
 
 ## Status
 - [x] Signale am Kettler geklärt
 - [x] Leistungsmodell
 - [x] Schaltplan v1
-- [ ] Firmware (ESP-IDF, NimBLE)
+- [x] Firmware v0 (baut, noch nicht auf Hardware getestet)
 - [ ] Einbau und Praxistest
+
+## Firmware bauen und flashen
+    cd firmware
+    idf.py set-target esp32s3
+    idf.py build
+    idf.py -p COMx flash monitor
+
+Pins und WLAN-Zugang über `idf.py menuconfig` → *Kettler Bridge* (Standard: Reed GPIO4, Schleifer GPIO1, Pot+ GPIO2, HF-Ausgang GPIO5; AP `KettlerBridge` / `kettler123`).
+
+## Inbetriebnahme
+1. Mit dem WLAN `KettlerBridge` verbinden und `http://192.168.4.1/` öffnen.
+2. **Stufen lernen:** jede Stufe 1–16 am Kettler einstellen, Motor stehen lassen, Taste der Stufe drücken (2 s Messung). Solange nicht alle 16 gelernt sind, gilt die lineare Zuordnung 0,14…2,71 V.
+3. **Uhr:** Sensoren → Sensor hinzufügen → *Leistung* und *Geschw./Trittfrequenz* („Kettler Bridge“). Radumfang 2096 mm manuell eintragen (wie in der Weboberfläche).
+4. **HF-Übertragung** an der Uhr einschalten (Steuerungsmenü → HF übertragen). Die Bridge verbindet sich mit der ersten HF-Quelle bzw. der mit passendem Namensanfang.
+5. Aktivität **Rad Indoor** starten; Aktivitätstyp hinterher in Garmin Connect ändern.
+
+Firmware-Updates gehen danach per Weboberfläche (`build/kettler_garmin_bridge.bin` hochladen).

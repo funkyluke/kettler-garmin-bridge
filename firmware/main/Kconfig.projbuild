@@ -1,0 +1,20 @@
+menu "Kettler Bridge"
+    config KB_GPIO_REED
+        int "GPIO Reed (Drehzahl, aktiv low)"
+        default 4
+    config KB_GPIO_WIPER
+        int "GPIO Poti-Schleifer (ADC1)"
+        default 1
+    config KB_GPIO_POTREF
+        int "GPIO Poti+ Referenz (ADC1)"
+        default 2
+    config KB_GPIO_HR_OUT
+        int "GPIO HF-Ausgang zu E-PULSE"
+        default 5
+    config KB_WIFI_AP_SSID
+        string "SSID des Konfigurations-Access-Points"
+        default "KettlerBridge"
+    config KB_WIFI_AP_PASS
+        string "Passwort des Access-Points (min. 8 Zeichen)"
+        default "kettler123"
+endmenu
