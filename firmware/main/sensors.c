@@ -17,12 +17,12 @@
 #define REED_MIN_PERIOD_US  150000   /* max. 400 U/min, alles darunter ist Prellen */
 #define REED_TIMEOUT_US     3000000  /* > 3 s ohne Impuls = Stillstand */
 #define SAMPLE_PERIOD_MS    100
-#define RATIO_EMA_ALPHA     0.2f
+#define WIPER_EMA_ALPHA     0.2f
 #define LEVEL_HYSTERESIS    0.25f    /* Anteil des Abstands zur Nachbarstufe */
 
-/* Fallback ohne Lernen: Lukes Messung 0,14 V (St. 1) .. 2,71 V (St. 16) bei ~3,0 V Pot+ */
-#define FALLBACK_RATIO_L1   (0.14f / 3.0f)
-#define FALLBACK_RATIO_L16  (2.71f / 3.0f)
+/* Fallback ohne Lernen: Lukes Messung 0,14 V (St. 1) .. 2,71 V (St. 16), linear */
+#define FALLBACK_MV_L1      140.0f
+#define FALLBACK_MV_L16     2710.0f
 
 static portMUX_TYPE s_mux = portMUX_INITIALIZER_UNLOCKED;
 static volatile int64_t s_last_edge_us;
@@ -31,7 +31,7 @@ static volatile uint16_t s_crank_revs;
 
 static adc_oneshot_unit_handle_t s_adc;
 static adc_cali_handle_t s_cali;
-static adc_channel_t s_ch_wiper, s_ch_ref;
+static adc_channel_t s_ch_wiper;
 
 static sensors_snapshot_t s_snap;
 static float s_wheel_frac;
@@ -68,24 +68,25 @@ static int read_mv(adc_channel_t ch)
         }
         sum += mv;
     }
-    /* Zurueckrechnen auf die Spannung vor dem Teiler (C3-ADC misst nur bis ~2,5 V) */
-    return (sum / n) * CONFIG_KB_ADC_DIV_X1000 / 1000;
+    /* Hinweis: der C3-ADC ist nur bis ~2,5 V spezifiziert. Darueber (Stufe 16, 2,71 V)
+     * wird der Wert ungenau, bleibt aber monoton; die Lernfunktion gleicht das aus. */
+    return sum / n;
 }
 
-static float level_ratio_for(int level_idx)
+static float level_mv_for(int level_idx)
 {
     if (config_levels_learned()) {
-        return g_cfg.level_ratio[level_idx];
+        return g_cfg.level_mv[level_idx];
     }
-    return FALLBACK_RATIO_L1 + (FALLBACK_RATIO_L16 - FALLBACK_RATIO_L1) * level_idx / (KB_NUM_LEVELS - 1);
+    return FALLBACK_MV_L1 + (FALLBACK_MV_L16 - FALLBACK_MV_L1) * level_idx / (KB_NUM_LEVELS - 1);
 }
 
-static int classify_level(float ratio, int current)
+static int classify_level(float mv, int current)
 {
     int best = 1;
     float best_d = INFINITY;
     for (int i = 0; i < KB_NUM_LEVELS; i++) {
-        float d = fabsf(ratio - level_ratio_for(i));
+        float d = fabsf(mv - level_mv_for(i));
         if (d < best_d) {
             best_d = d;
             best = i + 1;
@@ -95,14 +96,14 @@ static int classify_level(float ratio, int current)
         return best;
     }
     /* Hysterese: nur wechseln, wenn der Wert klar naeher an der neuen Stufe liegt */
-    float d_cur = fabsf(ratio - level_ratio_for(current - 1));
-    float gap = fabsf(level_ratio_for(best - 1) - level_ratio_for(current - 1));
+    float d_cur = fabsf(mv - level_mv_for(current - 1));
+    float gap = fabsf(level_mv_for(best - 1) - level_mv_for(current - 1));
     return (d_cur - best_d > LEVEL_HYSTERESIS * gap) ? best : current;
 }
 
 static void sensors_task(void *arg)
 {
-    bool ratio_init = false;
+    bool filt_init = false;
     while (1) {
         int64_t now = esp_timer_get_time();
 
@@ -122,19 +123,16 @@ static void sensors_task(void *arg)
         }
 
         int wiper = read_mv(s_ch_wiper);
-        int ref = read_mv(s_ch_ref);
-        float ratio = (ref > 500) ? (float)wiper / (float)ref : 0.0f;
 
         sensors_snapshot_t s = s_snap;
-        if (!ratio_init) {
-            s.ratio = ratio;
-            ratio_init = true;
+        if (!filt_init) {
+            s.wiper_filt_mv = wiper;
+            filt_init = true;
         } else {
-            s.ratio += RATIO_EMA_ALPHA * (ratio - s.ratio);
+            s.wiper_filt_mv += WIPER_EMA_ALPHA * ((float)wiper - s.wiper_filt_mv);
         }
         s.wiper_mv = wiper;
-        s.ref_mv = ref;
-        s.level = classify_level(s.ratio, s.level);
+        s.level = classify_level(s.wiper_filt_mv, s.level);
         s.rpm = rpm;
         s.speed_kmh = rpm * g_cfg.kmh_per_rpm;
         s.power_w = g_cfg.power_k * rpm * (float)s.level;
@@ -166,18 +164,14 @@ void sensors_get(sensors_snapshot_t *out)
     portEXIT_CRITICAL(&s_mux);
 }
 
-float sensors_average_ratio(uint32_t duration_ms)
+float sensors_average_wiper_mv(uint32_t duration_ms)
 {
     const uint32_t step = 50;
     float sum = 0.0f;
     int n = 0;
     for (uint32_t t = 0; t < duration_ms; t += step) {
-        int wiper = read_mv(s_ch_wiper);
-        int ref = read_mv(s_ch_ref);
-        if (ref > 500) {
-            sum += (float)wiper / (float)ref;
-            n++;
-        }
+        sum += (float)read_mv(s_ch_wiper);
+        n++;
         vTaskDelay(pdMS_TO_TICKS(step));
     }
     return n ? sum / n : -1.0f;
@@ -193,10 +187,8 @@ esp_err_t sensors_init(void)
 
     adc_unit_t unit;
     ESP_ERROR_CHECK(adc_oneshot_io_to_channel(CONFIG_KB_GPIO_WIPER, &unit, &s_ch_wiper));
-    ESP_ERROR_CHECK(adc_oneshot_io_to_channel(CONFIG_KB_GPIO_POTREF, &unit, &s_ch_ref));
     adc_oneshot_chan_cfg_t ccfg = { .atten = ADC_ATTEN_DB_12, .bitwidth = ADC_BITWIDTH_12 };
     ESP_ERROR_CHECK(adc_oneshot_config_channel(s_adc, s_ch_wiper, &ccfg));
-    ESP_ERROR_CHECK(adc_oneshot_config_channel(s_adc, s_ch_ref, &ccfg));
 
     adc_cali_curve_fitting_config_t cal = {
         .unit_id = ADC_UNIT_1,
@@ -220,7 +212,7 @@ esp_err_t sensors_init(void)
     ESP_ERROR_CHECK(gpio_isr_handler_add(CONFIG_KB_GPIO_REED, reed_isr, NULL));
 
     xTaskCreate(sensors_task, "sensors", 4096, NULL, 5, NULL);
-    ESP_LOGI(TAG, "Sensoren aktiv (Reed GPIO%d, Schleifer GPIO%d, Ref GPIO%d)",
-             CONFIG_KB_GPIO_REED, CONFIG_KB_GPIO_WIPER, CONFIG_KB_GPIO_POTREF);
+    ESP_LOGI(TAG, "Sensoren aktiv (Reed GPIO%d, Schleifer GPIO%d)",
+             CONFIG_KB_GPIO_REED, CONFIG_KB_GPIO_WIPER);
     return ESP_OK;
 }

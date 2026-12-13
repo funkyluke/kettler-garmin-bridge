@@ -48,10 +48,9 @@ d.add(elm.Line().at(mcu.L10).left(1.2)); d.add(elm.Tag(width=1.6).left().label('
 d.add(elm.Line().at(mcu.L8).left(0.6)); d.add(elm.Label().label('Onboard-LED', loc='left'))
 d.add(elm.Line().at(mcu.L9).left(0.6)); d.add(elm.Label().label('BOOT-Taste', loc='left'))
 for n in ['5','6','20','21']: d.add(elm.NoConnect().at(getattr(mcu,'L'+n)))
-for n in ['4','3','2']: d.add(elm.NoConnect().at(getattr(mcu,'R'+n)))
+for n in ['4','3','2','1']: d.add(elm.NoConnect().at(getattr(mcu,'R'+n)))
 d.add(elm.NoConnect().at(mcu.R5V)); d.add(elm.Label().at(mcu.R5V).label('      frei lassen', loc='right'))
 d.add(elm.Line().at(mcu.R0).right(1.2)); d.add(elm.Tag(width=1.6).right().label('WIPER'))
-d.add(elm.Line().at(mcu.R1).right(1.2)); d.add(elm.Tag(width=1.6).right().label('POTREF'))
 d.add(elm.Line().at(mcu.RG).right(1.2)); d.add(elm.Tag(width=1.6).right().label('GND'))
 d.add(elm.Line().at(mcu.R33).right(1.2)); d.add(elm.Tag(width=1.6).right().label('+3V3'))
 
@@ -68,15 +67,13 @@ d.add(elm.Line().at(n.start).right(1.2)); d.add(elm.Capacitor().down().label('C1
 d.add(elm.Dot(open=True).at((0,Y-2.5)).label('braun\n(Reed GND)', loc='left')); gnd((0,Y-2.5))
 
 # Schleifer / Pot+
-def adc(x, wire, r1, r2, c, tagname):
-    d.add(elm.Dot(open=True).at((x,Y)).label(wire, loc='left'))
-    d.add(elm.ResistorIEC().right().label(r1))
-    n = d.add(elm.Dot())
-    d.add(elm.Line().right(2.5)); d.add(elm.Tag(width=1.6).right().label(tagname))
-    d.add(elm.ResistorIEC().at(n.start).down().label(r2, loc='bottom')); gnd(d.here)
-    d.add(elm.Line().at(n.start).right(1.7)); d.add(elm.Capacitor().down().label(c, loc='bottom')); gnd(d.here)
-adc(13, 'blau\n(Schleifer)', 'R2\n22 k', 'R5\n33 k', 'C2\n100 nF', 'WIPER')
-adc(25, 'grün\n(Pot+ ≈ 3 V)', 'R3\n22 k', 'R6\n33 k', 'C4\n100 nF', 'POTREF')
+d.add(elm.Dot(open=True).at((13,Y)).label('blau\n(Schleifer\n0,14–2,71 V)', loc='left'))
+d.add(elm.ResistorIEC().right().label('R2\n10 k'))
+n = d.add(elm.Dot())
+d.add(elm.Line().right(2.5)); d.add(elm.Tag(width=1.6).right().label('WIPER'))
+d.add(elm.Capacitor().at(n.start).down().label('C2\n100 nF', loc='bottom')); gnd(d.here)
+d.add(elm.Label().at((21.5,Y-1.8)).label('kein Teiler, keine Last am Poti\n(ADC hochohmig, absolute Spannung)', loc='right', fontsize=9))
+d.add(elm.Label().at((15.5,Y-4.5)).label('grün (Pot+): nicht anschließen', loc='right', fontsize=10))
 d.add(elm.Dot(open=True).at((13,Y-4.5)).label('gelb\n(Pot−)', loc='left')); gnd((13,Y-4.5))
 
 # HF-Ausgang

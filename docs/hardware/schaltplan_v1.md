@@ -13,7 +13,7 @@ Stand 13.12.2026. Ersetzt v0 (externe Box mit Display).
 |---|---|---|
 | Motor | rot/schwarz | nicht anfassen |
 | Pot− | gelb | GND |
-| Pot+ | grün | ~3,0 V |
+| Pot+ | grün | ~3,0 V (wird nicht angeschlossen) |
 | Pot-Schleifer | blau | 0,14 V (Stufe 1) … 2,71 V (Stufe 16) |
 | Reed | braun = GND, weiß = Signal | 3,9 V offen, 0 V geschlossen, 1 Impuls/Umdrehung |
 | Trimmpoti | grau/orange | nicht anfassen |
@@ -51,13 +51,10 @@ weiß (Reed) ──── R1 10 k ──┬────────────�
                            ├── D1 SS34 (Anode GPIO-Seite, Ring/Kathode ──► 3V3)   (klemmt die 3,9 V)
                            └── C1 10 nF ── GND
 
-blau (Schleifer) ─ R2 22 k ─┬─────────────► GPIO0  (ADC1_CH0, 12 dB)
-                            ├── R5 33 k ── GND        (Teiler 0,6: 2,71 V → 1,63 V)
+blau (Schleifer) ─ R2 10 k ─┬─────────────► GPIO0  (ADC1_CH0, 12 dB, absolute Spannung)
                             └── C2 100 nF ── GND
 
-grün (Pot+) ────── R3 22 k ─┬─────────────► GPIO1  (ADC1_CH1, 12 dB)  → ratiometrisch
-                            ├── R6 33 k ── GND        (Teiler 0,6: 3,0 V → 1,8 V)
-                            └── C4 100 nF ── GND
+grün (Pot+) ─── nicht anschließen
 
 GPIO7 (HR_OUT) ─── R4 1 k ────────────────► E-PULSE-Signalpin (parallel zur Klinke)
 
@@ -66,7 +63,8 @@ GPIO8 ─── Onboard-LED (Status, schon auf dem SuperMini)
 
 Hinweise:
 - Nur ADC1-Pins verwenden (GPIO0–4). ADC2 (GPIO5) kollidiert mit WLAN.
-- **Teiler R2/R5 und R3/R6 sind beim C3 Pflicht:** sein ADC misst nur bis ca. 2,5 V genau, Pot+ (3,0 V) und Schleifer (2,71 V) liegen darüber. Beide Kanäle bekommen denselben Teiler, das Verhältnis Schleifer/Pot+ bleibt also gleich. Die Firmware rechnet die mV-Anzeige zurück (`KB_ADC_DIV_X1000` = 1667). 55 k Last am 5-k-Poti verfälscht die Kennlinie um < 1 %, die Lernfunktion gleicht den Rest aus.
+- **Schleifer ohne Teiler und ohne Referenz** (Entscheidung Luke): Der Poti-Kreis des Kettler darf nicht belastet werden. R2 + C2 sind nur Schutz/Filter, der ADC-Eingang zieht praktisch keinen Strom. Gemessen wird die absolute Spannung.
+- Der C3-ADC ist nur bis ca. 2,5 V spezifiziert, Stufe 16 liegt bei 2,71 V. Dort wird der Wert ungenauer, bleibt aber monoton. Weil die Lernfunktion jede Stufe einzeln speichert, wird auch Stufe 16 erkannt.
 - Nicht verwenden: GPIO2, 8, 9 (Strapping-Pins; 8 = LED, 9 = BOOT-Taste) für Eingänge, GPIO18/19 (USB), GPIO20/21 (UART-Log).
 - R1/C1: τ = 0,1 ms; die eigentliche Entprellung macht die Firmware (Totzeit ~50 ms → bis 1200 U/min unkritisch).
 - D1 + R1 begrenzen den Strom in den GPIO auf < 50 µA, die Kettler-Drehzahlerkennung bleibt unbeeinflusst.
@@ -85,7 +83,7 @@ HR_OUT ►     7 ──┤  ESP32-C3 ├── 3.3   R3   ◄ 3,3 V vom TPSM
 (LED)        8 ──┤  SuperMini├── 4     R4
 (BOOT)       9 ──┤           ├── 3     R5
 Reed ►      10 ──┤           ├── 2     R6
-(RX)        20 ──┤           ├── 1     R7   ◄ Pot+
+(RX)        20 ──┤           ├── 1     R7
 (TX)        21 ──┤           ├── 0     R8   ◄ Schleifer
         L1..L8   └───────────┘
 ```
@@ -95,15 +93,14 @@ Reed ►      10 ──┤           ├── 2     R6
 | Versorgung 3,3 V | – | 3.3 | R3 | U1 Pin 3 (VOUT) |
 | Masse | – | G | R2 | U1 Pin 2, Kettler-GND |
 | 5 V | – | 5V | R1 | **frei lassen** |
-| Poti-Schleifer (ADC1_CH0) | 0 | 0 | R8 | Teiler R2/R5, C2 |
-| Pot+ (ADC1_CH1) | 1 | 1 | R7 | Teiler R3/R6, C4 |
+| Poti-Schleifer (ADC1_CH0) | 0 | 0 | R8 | R2 10 k, C2 100 nF |
 | HF-Ausgang | 7 | 7 | L3 | R4 1 k → E-PULSE |
 | Reed (Drehzahl) | 10 | 10 | L6 | R1, D1, C1 |
 | Status-LED | 8 | 8 | L4 | schon auf dem Board, nichts anschließen |
 
 ## Firmware-Eckdaten
 - Drehzahl: 1 Impuls/Umdrehung, Zeitabstand → U/min; Geschwindigkeit = U/min × 9,5/60 km/h.
-- Stufe: Schleifer/Pot+ → nächstgelegener gelernter Wert (16 Stützstellen, NVS), Hysterese.
+- Stufe: Schleiferspannung (mV) → nächstgelegener gelernter Wert (16 Stützstellen, NVS), Hysterese.
 - Leistung an Garmin: P = 0,50 W × U/min × Stufe (BLE Cycling Power), dazu CSC (Speed/Cadence).
 - HF: BLE-HRS-Client zur Fenix (HF-Übertragung an), Ausgabe 10 ms/Schlag an E-PULSE, Deckel 195 bpm.
 
@@ -113,7 +110,7 @@ Reed ►      10 ──┤           ├── 2     R6
 | 1 | ESP32-C3 SuperMini | MCU, BLE, WLAN | vorhanden |
 | 2 | U1 TI TPSM84203EAB (3,3 V/1,5 A, TO-220-Bauform) | Buck 13 V → 3,3 V | vorhanden |
 | 3 | PTC-Sicherung 250 mA; C3 10 µF/50 V X7R (Keramik); C5, C6 je 47 µF/10 V X5R/X7R (Keramik, z. B. 1206/1210) | Absicherung, Ein-/Ausgangskondensatoren U1 (Pflicht laut Datenblatt) | 1–2 € |
-| 4 | R1 10 kΩ, R2/R3 22 kΩ, R5/R6 33 kΩ, R4 1 kΩ | Schutz, ADC-Teiler | – |
-| 5 | C1 10 nF, C2/C4 100 nF | Filter | – |
+| 4 | R1/R2 10 kΩ, R4 1 kΩ | Schutz/Filter | – |
+| 5 | C1 10 nF, C2 100 nF | Filter | – |
 | 6 | D1 SS34 (SMA, Schottky 40 V/3 A) | Klemmung Reed | vorhanden |
 | 7 | Litze, Schrumpfschlauch, doppelseitiges Klebepad/Halter | Montage | – |

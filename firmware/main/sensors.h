@@ -12,13 +12,12 @@ typedef struct {
     uint16_t crank_time;  /* Zeit des letzten Kurbel-Ereignisses, 1/1024 s */
     uint32_t wheel_revs;  /* kumulativ, virtuelles Rad fuer CSC */
     uint16_t wheel_time;  /* Zeit des letzten Rad-Ereignisses, 1/1024 s */
-    int wiper_mv;
-    int ref_mv;
-    float ratio;          /* Schleifer / Pot+ (gefiltert) */
+    int wiper_mv;         /* Schleiferspannung, roh */
+    float wiper_filt_mv;  /* Schleiferspannung, gefiltert (Basis der Stufenerkennung) */
 } sensors_snapshot_t;
 
 esp_err_t sensors_init(void);
 void sensors_get(sensors_snapshot_t *out);
 
-/* Mittelt das Poti-Verhaeltnis ueber duration_ms (fuer die Lernfunktion). */
-float sensors_average_ratio(uint32_t duration_ms);
+/* Mittelt die Schleiferspannung ueber duration_ms (fuer die Lernfunktion). */
+float sensors_average_wiper_mv(uint32_t duration_ms);

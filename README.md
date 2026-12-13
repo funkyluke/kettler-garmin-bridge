@@ -4,7 +4,7 @@ ESP32-C3 (SuperMini) im Cockpit eines **Kettler Axos Cross P** (Crosstrainer, Co
 
 - Meldet sich per **BLE** an einer **Garmin Fenix 6** als Leistungsmesser (Cycling Power) und Speed/Cadence-Sensor (CSC).
 - Empfängt die **Herzfrequenz der Uhr** (HF-Übertragung) und gibt sie als Pulsimpulse an den Kettler-Pulseingang weiter.
-- Liest Drehzahl (Reed, 1 Impuls/U) und Bremsstufe (Poti, ratiometrisch) direkt auf der Cockpit-Platine.
+- Liest Drehzahl (Reed, 1 Impuls/U) und Bremsstufe (Poti-Schleiferspannung) direkt auf der Cockpit-Platine.
 
 ## Leistungsmodell
 Aus dem kJ-Zähler des Kettler kalibriert (siehe `docs/kalibrierung/`):
@@ -30,7 +30,7 @@ Aus dem kJ-Zähler des Kettler kalibriert (siehe `docs/kalibrierung/`):
     idf.py build
     idf.py -p COMx flash monitor
 
-Pins und WLAN-Zugang über `idf.py menuconfig` → *Kettler Bridge* (Standard: Reed GPIO10, Schleifer GPIO0, Pot+ GPIO1, HF-Ausgang GPIO7, LED GPIO8; AP `KettlerBridge` / `kettler123`).
+Pins und WLAN-Zugang über `idf.py menuconfig` → *Kettler Bridge* (Standard: Reed GPIO10, Schleifer GPIO0, HF-Ausgang GPIO7, LED GPIO8; AP `KettlerBridge` / `kettler123`).
 
 ## Inbetriebnahme
 1. Mit dem WLAN `KettlerBridge` verbinden und `http://192.168.4.1/` öffnen.

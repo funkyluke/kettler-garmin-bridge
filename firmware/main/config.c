@@ -7,7 +7,7 @@
 #define TAG "config"
 #define CFG_NS "kb"
 #define CFG_KEY "cfg"
-#define CFG_VERSION 1
+#define CFG_VERSION 2   /* 2: absolute mV statt Verhaeltnis */
 
 kb_config_t g_cfg;
 
@@ -16,7 +16,7 @@ void config_set_defaults(kb_config_t *c)
     memset(c, 0, sizeof(*c));
     c->version = CFG_VERSION;
     for (int i = 0; i < KB_NUM_LEVELS; i++) {
-        c->level_ratio[i] = -1.0f;
+        c->level_mv[i] = -1.0f;
     }
     c->power_k = 0.50f;
     c->kmh_per_rpm = 9.5f / 60.0f;
@@ -67,7 +67,7 @@ esp_err_t config_save(void)
 bool config_levels_learned(void)
 {
     for (int i = 0; i < KB_NUM_LEVELS; i++) {
-        if (g_cfg.level_ratio[i] < 0.0f) {
+        if (g_cfg.level_mv[i] < 0.0f) {
             return false;
         }
     }

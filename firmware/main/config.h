@@ -8,8 +8,8 @@
 
 typedef struct {
     uint32_t version;
-    /* Gelernte Poti-Verhaeltnisse (Schleifer / Pot+) je Stufe 1..16, <0 = nicht gelernt */
-    float level_ratio[KB_NUM_LEVELS];
+    /* Gelernte Schleiferspannung (mV) je Stufe 1..16, <0 = nicht gelernt */
+    float level_mv[KB_NUM_LEVELS];
     /* Mechanische Leistung P = power_k * U/min * Stufe (Kalibrierung: 0.50) */
     float power_k;
     /* Geschwindigkeit: km/h pro U/min (Kettler: 60 U/min = 9.5 km/h) */

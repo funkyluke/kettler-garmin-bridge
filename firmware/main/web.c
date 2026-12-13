@@ -60,7 +60,7 @@ static const char INDEX_HTML[] =
 "<tr><td>Stufe</td><td>${s.level}${s.learned?'':' (ungelernt)'}</td></tr>"
 "<tr><td>Leistung</td><td>${s.power_w.toFixed(0)} W</td></tr>"
 "<tr><td>Geschwindigkeit</td><td>${s.speed_kmh.toFixed(1)} km/h</td></tr>"
-"<tr><td>Poti</td><td>${s.wiper_mv} / ${s.ref_mv} mV = ${s.ratio.toFixed(4)}</td></tr>"
+"<tr><td>Poti-Schleifer</td><td>${s.wiper_mv} mV (gefiltert ${s.wiper_filt_mv.toFixed(0)})</td></tr>"
 "<tr><td>HF von der Uhr</td><td>${s.hr_bpm} bpm</td></tr>"
 "<tr><td>Uhr als Sensor verbunden</td><td>${yn(s.sensor_conn)}</td></tr>"
 "<tr><td>HF-Quelle verbunden</td><td>${yn(s.hr_conn)}</td></tr>"
@@ -107,8 +107,7 @@ static esp_err_t h_status(httpd_req_t *req)
     cJSON_AddNumberToObject(r, "power_w", s.power_w);
     cJSON_AddNumberToObject(r, "speed_kmh", s.speed_kmh);
     cJSON_AddNumberToObject(r, "wiper_mv", s.wiper_mv);
-    cJSON_AddNumberToObject(r, "ref_mv", s.ref_mv);
-    cJSON_AddNumberToObject(r, "ratio", s.ratio);
+    cJSON_AddNumberToObject(r, "wiper_filt_mv", s.wiper_filt_mv);
     cJSON_AddNumberToObject(r, "hr_bpm", hr_out_age_ms() < 5000 ? hr_out_get_bpm() : 0);
     cJSON_AddBoolToObject(r, "sensor_conn", ble_sensor_connected());
     cJSON_AddBoolToObject(r, "hr_conn", ble_hr_connected());
@@ -128,24 +127,24 @@ static esp_err_t h_learn(httpd_req_t *req)
         httpd_resp_set_status(req, "400 Bad Request");
         return httpd_resp_sendstr(req, "level muss 1..16 sein");
     }
-    float ratio = sensors_average_ratio(2000);
-    g_cfg.level_ratio[level - 1] = ratio;
+    float mv = sensors_average_wiper_mv(2000);
+    g_cfg.level_mv[level - 1] = mv;
     esp_err_t err = config_save();
 
     int learned = 0;
     for (int i = 0; i < KB_NUM_LEVELS; i++) {
-        if (g_cfg.level_ratio[i] >= 0) learned++;
+        if (g_cfg.level_mv[i] >= 0) learned++;
     }
     char msg[96];
-    snprintf(msg, sizeof(msg), "Stufe %d = %.4f gespeichert%s (%d/16 gelernt)",
-             level, ratio, err == ESP_OK ? "" : " (NVS-Fehler!)", learned);
+    snprintf(msg, sizeof(msg), "Stufe %d = %.0f mV gespeichert%s (%d/16 gelernt)",
+             level, mv, err == ESP_OK ? "" : " (NVS-Fehler!)", learned);
     ESP_LOGI(TAG, "%s", msg);
     return httpd_resp_sendstr(req, msg);
 }
 
 static esp_err_t h_learn_reset(httpd_req_t *req)
 {
-    for (int i = 0; i < KB_NUM_LEVELS; i++) g_cfg.level_ratio[i] = -1.0f;
+    for (int i = 0; i < KB_NUM_LEVELS; i++) g_cfg.level_mv[i] = -1.0f;
     config_save();
     return httpd_resp_sendstr(req, "Gelernte Stufen geloescht, lineare Zuordnung aktiv");
 }
@@ -158,9 +157,9 @@ static esp_err_t h_config_get(httpd_req_t *req)
     cJSON_AddNumberToObject(r, "wheel_mm", g_cfg.wheel_mm);
     cJSON_AddNumberToObject(r, "hr_out_max", g_cfg.hr_out_max);
     cJSON_AddStringToObject(r, "hr_name_prefix", g_cfg.hr_name_prefix);
-    cJSON *lv = cJSON_AddArrayToObject(r, "level_ratio");
+    cJSON *lv = cJSON_AddArrayToObject(r, "level_mv");
     for (int i = 0; i < KB_NUM_LEVELS; i++) {
-        cJSON_AddItemToArray(lv, cJSON_CreateNumber(g_cfg.level_ratio[i]));
+        cJSON_AddItemToArray(lv, cJSON_CreateNumber(g_cfg.level_mv[i]));
     }
     return send_json(req, r);
 }
