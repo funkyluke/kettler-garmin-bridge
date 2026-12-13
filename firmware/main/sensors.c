@@ -68,7 +68,8 @@ static int read_mv(adc_channel_t ch)
         }
         sum += mv;
     }
-    return sum / n;
+    /* Zurueckrechnen auf die Spannung vor dem Teiler (C3-ADC misst nur bis ~2,5 V) */
+    return (sum / n) * CONFIG_KB_ADC_DIV_X1000 / 1000;
 }
 
 static float level_ratio_for(int level_idx)

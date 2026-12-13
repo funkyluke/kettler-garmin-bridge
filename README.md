@@ -1,6 +1,6 @@
 # Kettler-Garmin-Bridge
 
-ESP32-S3 im Cockpit eines **Kettler Axos Cross P** (Crosstrainer, Computer UM6786/UM6787).
+ESP32-C3 (SuperMini) im Cockpit eines **Kettler Axos Cross P** (Crosstrainer, Computer UM6786/UM6787).
 
 - Meldet sich per **BLE** an einer **Garmin Fenix 6** als Leistungsmesser (Cycling Power) und Speed/Cadence-Sensor (CSC).
 - Empfängt die **Herzfrequenz der Uhr** (HF-Übertragung) und gibt sie als Pulsimpulse an den Kettler-Pulseingang weiter.
@@ -26,11 +26,11 @@ Aus dem kJ-Zähler des Kettler kalibriert (siehe `docs/kalibrierung/`):
 
 ## Firmware bauen und flashen
     cd firmware
-    idf.py set-target esp32s3
+    idf.py set-target esp32c3
     idf.py build
     idf.py -p COMx flash monitor
 
-Pins und WLAN-Zugang über `idf.py menuconfig` → *Kettler Bridge* (Standard: Reed GPIO4, Schleifer GPIO1, Pot+ GPIO2, HF-Ausgang GPIO5; AP `KettlerBridge` / `kettler123`).
+Pins und WLAN-Zugang über `idf.py menuconfig` → *Kettler Bridge* (Standard: Reed GPIO10, Schleifer GPIO0, Pot+ GPIO1, HF-Ausgang GPIO7, LED GPIO8; AP `KettlerBridge` / `kettler123`).
 
 ## Inbetriebnahme
 1. Mit dem WLAN `KettlerBridge` verbinden und `http://192.168.4.1/` öffnen.
@@ -38,5 +38,7 @@ Pins und WLAN-Zugang über `idf.py menuconfig` → *Kettler Bridge* (Standard: R
 3. **Uhr:** Sensoren → Sensor hinzufügen → *Leistung* und *Geschw./Trittfrequenz* („Kettler Bridge“). Radumfang 2096 mm manuell eintragen (wie in der Weboberfläche).
 4. **HF-Übertragung** an der Uhr einschalten (Steuerungsmenü → HF übertragen). Die Bridge verbindet sich mit der ersten HF-Quelle bzw. der mit passendem Namensanfang.
 5. Aktivität **Rad Indoor** starten; Aktivitätstyp hinterher in Garmin Connect ändern.
+
+Status-LED: kurzes Blitzen alle 2 s = wartet, 1 Hz = nur HF verbunden, Dauerlicht = Uhr als Sensor verbunden (kurz aus alle 2 s: zusätzlich HF).
 
 Firmware-Updates gehen danach per Weboberfläche (`build/kettler_garmin_bridge.bin` hochladen).
