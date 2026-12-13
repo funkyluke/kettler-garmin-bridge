@@ -272,6 +272,9 @@ static void wifi_ap_start(void)
     ESP_ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_AP));
     ESP_ERROR_CHECK(esp_wifi_set_config(WIFI_IF_AP, &ap));
     ESP_ERROR_CHECK(esp_wifi_start());
+    /* ESP32-C3 SuperMini: das Antennen-Layout verkraftet volle Sendeleistung schlecht,
+     * WLAN ist dann oft unsichtbar. 8,5 dBm (Einheit 0,25 dBm) ist die verbreitete Abhilfe. */
+    esp_wifi_set_max_tx_power(34);
     ESP_LOGI(TAG, "AP '%s' gestartet, http://192.168.4.1/", CONFIG_KB_WIFI_AP_SSID);
 }
 
