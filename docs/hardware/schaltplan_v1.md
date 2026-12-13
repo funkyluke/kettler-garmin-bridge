@@ -69,32 +69,31 @@ Hinweise:
 
 ## Anschlüsse am ESP32-C3 SuperMini
 
-Ansicht von oben (Bauteilseite), USB-C zeigt nach oben. Die Beschriftung auf der Platine ist nur die GPIO-Nummer bzw. „5V“, „G“, „3.3“. Die Reihenfolge ist die verbreitete SuperMini-Variante; bitte vor dem Löten mit dem Aufdruck deiner Platine abgleichen, weil es Nachbauten mit anderer Anordnung gibt.
+Ansicht von oben (Bauteilseite), USB-C zeigt nach oben. Die Beschriftung auf der Platine ist nur die GPIO-Nummer bzw. „5V“, „G“, „3.3“. L1–L8 = linke Reihe, R1–R8 = rechte Reihe, jeweils von USB aus gezählt. Anordnung nach Lukes Board: 5V oben rechts.
 
 ```
-              ┌──[USB-C]──┐
-   L1  5V   ──┤           ├── 5    R1
-   L2  G    ──┤           ├── 6    R2
-   L3  3.3  ──┤  ESP32-C3 ├── 7    R3   ◄ HR_OUT
-   L4  4    ──┤  SuperMini├── 8    R4   (Onboard-LED)
-   L5  3    ──┤           ├── 9    R5   (BOOT-Taste)
-   L6  2    ──┤           ├── 10   R6   ◄ Reed
-   L7  1    ──┤           ├── 20   R7   (RX)
-   L8  0    ──┤           ├── 21   R8   (TX)
-              └───────────┘
-   Pot+ ► L7 (1)        Schleifer ► L8 (0)
+                 ┌──[USB-C]──┐
+   (frei)    5 ──┤           ├── 5V    R1   (frei lassen)
+   (frei)    6 ──┤           ├── G     R2   ◄ GND
+HR_OUT ►     7 ──┤  ESP32-C3 ├── 3.3   R3   ◄ 3,3 V vom TPSM
+(LED)        8 ──┤  SuperMini├── 4     R4
+(BOOT)       9 ──┤           ├── 3     R5
+Reed ►      10 ──┤           ├── 2     R6
+(RX)        20 ──┤           ├── 1     R7   ◄ Pot+
+(TX)        21 ──┤           ├── 0     R8   ◄ Schleifer
+        L1..L8   └───────────┘
 ```
 
 | Funktion | GPIO | Aufdruck | Position | Anschluss |
 |---|---|---|---|---|
-| Versorgung 3,3 V | – | 3.3 | L3 | U1 Pin 3 (VOUT) |
-| Masse | – | G | L2 | U1 Pin 2, Kettler-GND |
-| 5 V | – | 5V | L1 | **frei lassen** |
-| Poti-Schleifer (ADC1_CH0) | 0 | 0 | L8 | Teiler R2/R5, C2 |
-| Pot+ (ADC1_CH1) | 1 | 1 | L7 | Teiler R3/R6, C4 |
-| HF-Ausgang | 7 | 7 | R3 | R4 1 k → E-PULSE |
-| Reed (Drehzahl) | 10 | 10 | R6 | R1, D1, C1 |
-| Status-LED | 8 | 8 | R4 | schon auf dem Board, nichts anschließen |
+| Versorgung 3,3 V | – | 3.3 | R3 | U1 Pin 3 (VOUT) |
+| Masse | – | G | R2 | U1 Pin 2, Kettler-GND |
+| 5 V | – | 5V | R1 | **frei lassen** |
+| Poti-Schleifer (ADC1_CH0) | 0 | 0 | R8 | Teiler R2/R5, C2 |
+| Pot+ (ADC1_CH1) | 1 | 1 | R7 | Teiler R3/R6, C4 |
+| HF-Ausgang | 7 | 7 | L3 | R4 1 k → E-PULSE |
+| Reed (Drehzahl) | 10 | 10 | L6 | R1, D1, C1 |
+| Status-LED | 8 | 8 | L4 | schon auf dem Board, nichts anschließen |
 
 ## Firmware-Eckdaten
 - Drehzahl: 1 Impuls/Umdrehung, Zeitabstand → U/min; Geschwindigkeit = U/min × 9,5/60 km/h.
