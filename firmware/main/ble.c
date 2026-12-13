@@ -84,7 +84,7 @@ static volatile bool s_adv_hold;
 static int64_t s_adv_hold_since;
 static int64_t s_last_connect_try;
 
-static void adv_hold_begin(void)
+static void __attribute__((unused)) adv_hold_begin(void)
 {
     s_adv_hold = true;
     s_adv_hold_since = esp_timer_get_time();
