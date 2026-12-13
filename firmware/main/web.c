@@ -76,7 +76,7 @@ static const char INDEX_HTML[] =
 "<tr><td>HF-Ausgabe an Kettler</td><td>${s.hr_out_bpm} bpm${s.hr_test?' (TEST)':''}</td></tr>"
 "<tr><td>Uhr als Sensor verbunden</td><td>${yn(s.sensor_conn)}</td></tr>"
 "<tr><td>HF-Quelle verbunden</td><td>${yn(s.hr_conn)}</td></tr>"
-"<tr><td>HF-Suche</td><td>${s.hr_status}</td></tr>"
+"<tr><td>HF-Suche</td><td>${s.hr_status} (${s.hr_notifies} Messungen)</td></tr>"
 "<tr><td>Heim-WLAN</td><td>${s.sta_ssid?(s.sta_ip?s.sta_ssid+' · <a href=http://'+s.sta_ip+'/>'+s.sta_ip+'</a>':s.sta_ssid+' (verbinde…)'):'aus'}</td></tr>"
 "<tr><td>Firmware</td><td>${s.fw}</td></tr>`;"
 "$('bs').innerHTML=s.ble_seen.map(d=>`<tr><td>${d.name||'(ohne Name)'}<br><small>${d.addr}</small></td><td>${d.rssi} dBm${d.hrs?' · <b>HF</b>':''}</td></tr>`).join('')||'<tr><td>noch nichts gefunden</td></tr>'}catch(e){}}"
@@ -131,6 +131,7 @@ static esp_err_t h_status(httpd_req_t *req)
     cJSON_AddBoolToObject(r, "sensor_conn", ble_sensor_connected());
     cJSON_AddBoolToObject(r, "hr_conn", ble_hr_connected());
     cJSON_AddStringToObject(r, "hr_status", ble_hr_status());
+    cJSON_AddNumberToObject(r, "hr_notifies", ble_hr_notify_count());
     cJSON_AddStringToObject(r, "sta_ssid", s_sta_ssid);
     cJSON_AddStringToObject(r, "sta_ip", s_sta_ip);
     ble_seen_t seen[BLE_SEEN_MAX];

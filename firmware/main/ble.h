@@ -14,7 +14,8 @@ bool ble_sensor_connected(void);  /* Uhr ist mit unserem Sensor verbunden */
 bool ble_hr_connected(void);      /* HF-Benachrichtigungen von der Quelle sind aktiv */
 
 /* Diagnose fuer die Weboberflaeche */
-const char *ble_hr_status(void);  /* Klartext: was die HF-Suche gerade macht */
+const char *ble_hr_status(void);
+uint32_t ble_hr_notify_count(void);   /* empfangene HF-Messungen seit Abo */  /* Klartext: was die HF-Suche gerade macht */
 typedef struct {
     char name[20];
     char addr[18];

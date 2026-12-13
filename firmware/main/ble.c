@@ -3,6 +3,7 @@
 #include <string.h>
 #include "config.h"
 #include "esp_log.h"
+#include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "host/ble_hs.h"
@@ -50,6 +51,10 @@ static bool s_hr_shared;          /* HF ueber die bestehende Sensor-Verbindung d
 static bool s_hr_active;          /* Notifications laufen */
 static bool s_hr_svc_found;
 static bool s_hr_sec_tried;
+static volatile uint32_t s_hr_notifies;     /* empfangene HF-Messungen (Diagnose) */
+static int64_t s_hr_active_us;              /* Zeitpunkt, ab dem Notifications abonniert sind */
+static uint16_t s_shared_failed_conn = BLE_HS_CONN_HANDLE_NONE;  /* auf dieser Verbindung kam nichts */
+#define SHARED_NOTIFY_TIMEOUT_US 15000000
 static char s_hr_status[64] = "startet";
 
 static portMUX_TYPE s_seen_mux = portMUX_INITIALIZER_UNLOCKED;
@@ -144,6 +149,12 @@ static void notify_task(void *arg)
 {
     while (1) {
         vTaskDelay(pdMS_TO_TICKS(1000));
+        /* Uhr schickt ueber die geteilte Verbindung keine HF? Dann eigene Verbindung per Scan versuchen */
+        if (s_hr_shared && s_hr_active && s_hr_notifies == 0 &&
+            esp_timer_get_time() - s_hr_active_us > SHARED_NOTIFY_TIMEOUT_US) {
+            s_shared_failed_conn = s_hr_conn;
+            hr_reset("Uhr schickt ueber Sensor-Verbindung keine HF, versuche eigene Verbindung");
+        }
         if (!ble_sensor_connected()) {
             continue;
         }
@@ -193,6 +204,12 @@ static int periph_gap_event(struct ble_gap_event *ev, void *arg)
                 ESP_LOGI(TAG, "Sensor verbunden (conn %d)", ev->connect.conn_handle);
                 /* Die Uhr ist schon verbunden: HF direkt ueber diese Verbindung versuchen.
                  * Ein zweiter Verbindungsaufbau zur selben Uhr scheitert sonst. */
+                struct ble_gap_conn_desc d;
+                if (ble_gap_conn_find(ev->connect.conn_handle, &d) == 0) {
+                    const uint8_t *a = d.peer_id_addr.val;
+                    ESP_LOGI(TAG, "Sensor-Gegenstelle %02x:%02x:%02x:%02x:%02x:%02x (Typ %d)",
+                             a[5], a[4], a[3], a[2], a[1], a[0], d.peer_id_addr.type);
+                }
                 hr_try_shared(ev->connect.conn_handle);
             } else {
                 ble_gap_terminate(ev->connect.conn_handle, BLE_ERR_CONN_LIMIT);
@@ -209,6 +226,9 @@ static int periph_gap_event(struct ble_gap_event *ev, void *arg)
             }
         }
         ESP_LOGI(TAG, "Sensor getrennt (Grund 0x%x)", ev->disconnect.reason);
+        if (ev->disconnect.conn.conn_handle == s_shared_failed_conn) {
+            s_shared_failed_conn = BLE_HS_CONN_HANDLE_NONE;
+        }
         if (s_hr_shared && ev->disconnect.conn.conn_handle == s_hr_conn) {
             hr_reset("Uhr getrennt, suche HF-Quelle");
         }
@@ -274,6 +294,8 @@ static int hr_cccd_written(uint16_t conn, const struct ble_gatt_error *err, stru
 {
     if (err->status == 0) {
         s_hr_active = true;
+        s_hr_active_us = esp_timer_get_time();
+        s_hr_notifies = 0;
         hr_set_status(s_hr_shared ? "HF aktiv (ueber Sensor-Verbindung der Uhr)" : "HF aktiv (eigene Verbindung)");
         return 0;
     }
@@ -355,7 +377,7 @@ static int hr_svc_disc(uint16_t conn, const struct ble_gatt_error *err, const st
 
 static void hr_try_shared(uint16_t conn)
 {
-    if (s_hr_conn != BLE_HS_CONN_HANDLE_NONE) {
+    if (s_hr_conn != BLE_HS_CONN_HANDLE_NONE || conn == s_shared_failed_conn) {
         return;
     }
     s_hr_conn = conn;
@@ -423,8 +445,21 @@ const char *ble_hr_status(void)
     return s_hr_status;
 }
 
+uint32_t ble_hr_notify_count(void)
+{
+    return s_hr_notifies;
+}
+
 static void parse_hr(struct os_mbuf *om)
 {
+    s_hr_notifies++;
+    if (s_hr_notifies <= 3) {
+        uint8_t raw[6] = { 0 };
+        uint16_t l = OS_MBUF_PKTLEN(om);
+        os_mbuf_copydata(om, 0, l < sizeof(raw) ? l : sizeof(raw), raw);
+        ESP_LOGI(TAG, "HF-Messung #%lu: len %u, %02x %02x %02x %02x", (unsigned long)s_hr_notifies, l,
+                 raw[0], raw[1], raw[2], raw[3]);
+    }
     uint8_t buf[8];
     uint16_t len = OS_MBUF_PKTLEN(om);
     if (len < 2) {
