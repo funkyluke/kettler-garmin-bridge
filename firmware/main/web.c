@@ -15,6 +15,8 @@
 #include "sensors.h"
 #include "hr_out.h"
 #include "ble.h"
+#include "logbuf.h"
+#include "nvs.h"
 
 #include "esp_log.h"
 #include "esp_wifi.h"
@@ -29,6 +31,10 @@
 #include "sdkconfig.h"
 
 static const char *TAG = "web";
+
+/* Heim-WLAN-Status (siehe wifi_ap_start) */
+static char s_sta_ssid[33];
+static char s_sta_ip[16];
 
 static const char INDEX_HTML[] =
 "<!DOCTYPE html><html lang=de><head><meta charset=utf-8>"
@@ -53,6 +59,8 @@ static const char INDEX_HTML[] =
 "<tr><td>HF-Ausgabe max. bpm</td><td><input id=hr_out_max type=number></td></tr>"
 "<tr><td>HF-Quelle Namensanfang</td><td><input id=hr_name_prefix></td></tr>"
 "</table><button onclick=save()>Speichern</button> <span id=cm></span>"
+"<h2>Heim-WLAN (für Fernwartung/Updates)</h2><p>Optional: Die Bridge bucht sich zusätzlich ins Heim-WLAN ein und ist dann im LAN unter ihrer IP erreichbar (Log: <a href=/api/log>/api/log</a>). SSID leer lassen = aus. Danach startet sie neu.</p>"
+"<p><input id=ws placeholder=SSID style='width:140px'> <input id=wp type=password placeholder=Passwort style='width:140px'> <button onclick=wifi()>Speichern</button> <span id=wm></span></p>"
 "<h2>Firmware-Update</h2><input type=file id=fw accept=.bin> <button onclick=ota()>Hochladen</button> <span id=om></span>"
 "<script>"
 "const $=i=>document.getElementById(i);"
@@ -69,12 +77,14 @@ static const char INDEX_HTML[] =
 "<tr><td>Uhr als Sensor verbunden</td><td>${yn(s.sensor_conn)}</td></tr>"
 "<tr><td>HF-Quelle verbunden</td><td>${yn(s.hr_conn)}</td></tr>"
 "<tr><td>HF-Suche</td><td>${s.hr_status}</td></tr>"
+"<tr><td>Heim-WLAN</td><td>${s.sta_ssid?(s.sta_ip?s.sta_ssid+' · <a href=http://'+s.sta_ip+'/>'+s.sta_ip+'</a>':s.sta_ssid+' (verbinde…)'):'aus'}</td></tr>"
 "<tr><td>Firmware</td><td>${s.fw}</td></tr>`;"
 "$('bs').innerHTML=s.ble_seen.map(d=>`<tr><td>${d.name||'(ohne Name)'}<br><small>${d.addr}</small></td><td>${d.rssi} dBm${d.hrs?' · <b>HF</b>':''}</td></tr>`).join('')||'<tr><td>noch nichts gefunden</td></tr>'}catch(e){}}"
 "setInterval(poll,1000);poll();"
 "async function learn(n){$('lm').textContent='Stufe '+n+' wird gemessen…';"
 "let r=await fetch('/api/learn?level='+n,{method:'POST'});$('lm').textContent=await r.text()}"
 "async function hrt(on){let b=on?Number($('tb').value):0;let r=await fetch('/api/hrtest?bpm='+b,{method:'POST'});$('tm').textContent=await r.text()}"
+"async function wifi(){let r=await fetch('/api/wifi',{method:'POST',body:JSON.stringify({ssid:$('ws').value,pass:$('wp').value})});$('wm').textContent=await r.text()}"
 "async function reset(){let r=await fetch('/api/learn_reset',{method:'POST'});$('lm').textContent=await r.text()}"
 "const F=['power_k','kmh_per_rpm','wheel_mm','hr_out_max','hr_name_prefix'];"
 "async function load(){let c=await (await fetch('/api/config')).json();F.forEach(f=>$(f).value=c[f])}"
@@ -121,6 +131,8 @@ static esp_err_t h_status(httpd_req_t *req)
     cJSON_AddBoolToObject(r, "sensor_conn", ble_sensor_connected());
     cJSON_AddBoolToObject(r, "hr_conn", ble_hr_connected());
     cJSON_AddStringToObject(r, "hr_status", ble_hr_status());
+    cJSON_AddStringToObject(r, "sta_ssid", s_sta_ssid);
+    cJSON_AddStringToObject(r, "sta_ip", s_sta_ip);
     ble_seen_t seen[BLE_SEEN_MAX];
     int ns = ble_get_seen(seen, BLE_SEEN_MAX);
     cJSON *sa = cJSON_AddArrayToObject(r, "ble_seen");
@@ -248,6 +260,61 @@ static esp_err_t h_config_post(httpd_req_t *req)
     return httpd_resp_sendstr(req, err == ESP_OK ? "Gespeichert" : "NVS-Fehler");
 }
 
+/* GET /api/log?since=N  ->  Text; Header X-Log-Next = Position fuer den naechsten Abruf */
+static esp_err_t h_log(httpd_req_t *req)
+{
+    char q[32], v[12];
+    uint32_t since = 0;
+    if (httpd_req_get_url_query_str(req, q, sizeof(q)) == ESP_OK &&
+        httpd_query_key_value(q, "since", v, sizeof(v)) == ESP_OK) {
+        since = strtoul(v, NULL, 10);
+    }
+    static char buf[8192];
+    uint32_t next;
+    size_t n = logbuf_read(since, buf, sizeof(buf), &next);
+    char hdr[12];
+    snprintf(hdr, sizeof(hdr), "%lu", (unsigned long)next);
+    httpd_resp_set_type(req, "text/plain; charset=utf-8");
+    httpd_resp_set_hdr(req, "X-Log-Next", hdr);
+    return httpd_resp_send(req, buf, n);
+}
+
+static void restart_task(void *arg);
+
+/* POST /api/wifi  {"ssid":"..","pass":".."}  (ssid leer = Heim-WLAN aus), danach Neustart */
+static esp_err_t h_wifi(httpd_req_t *req)
+{
+    char buf[200];
+    int len = req->content_len;
+    if (len <= 0 || len >= (int)sizeof(buf) || httpd_req_recv(req, buf, len) != len) {
+        httpd_resp_set_status(req, "400 Bad Request");
+        return httpd_resp_sendstr(req, "Body fehlt");
+    }
+    buf[len] = 0;
+    cJSON *j = cJSON_Parse(buf);
+    cJSON *s = j ? cJSON_GetObjectItem(j, "ssid") : NULL;
+    cJSON *p = j ? cJSON_GetObjectItem(j, "pass") : NULL;
+    if (!cJSON_IsString(s) || strlen(s->valuestring) > 32 ||
+        (p && (!cJSON_IsString(p) || strlen(p->valuestring) > 64))) {
+        cJSON_Delete(j);
+        httpd_resp_set_status(req, "400 Bad Request");
+        return httpd_resp_sendstr(req, "ssid/pass ungueltig");
+    }
+    nvs_handle_t h;
+    esp_err_t err = nvs_open("kbwifi", NVS_READWRITE, &h);
+    if (err == ESP_OK) {
+        nvs_set_str(h, "ssid", s->valuestring);
+        nvs_set_str(h, "pass", p ? p->valuestring : "");
+        err = nvs_commit(h);
+        nvs_close(h);
+    }
+    cJSON_Delete(j);
+    if (err != ESP_OK) return httpd_resp_send_500(req);
+    httpd_resp_sendstr(req, "Gespeichert, Neustart…");
+    xTaskCreate(restart_task, "restart", 2048, NULL, 5, NULL);
+    return ESP_OK;
+}
+
 static void restart_task(void *arg)
 {
     vTaskDelay(pdMS_TO_TICKS(1000));
@@ -292,11 +359,49 @@ static esp_err_t h_ota(httpd_req_t *req)
     return ESP_OK;
 }
 
+/* ---- Heim-WLAN (Station), optional: dann ist die Bridge auch aus dem LAN erreichbar ---- */
+
+static void sta_load(char *ssid, size_t ssid_len, char *pass, size_t pass_len)
+{
+    ssid[0] = pass[0] = 0;
+    nvs_handle_t h;
+    if (nvs_open("kbwifi", NVS_READONLY, &h) == ESP_OK) {
+        nvs_get_str(h, "ssid", ssid, &ssid_len);
+        nvs_get_str(h, "pass", pass, &pass_len);
+        nvs_close(h);
+    }
+}
+
+static void wifi_event(void *arg, esp_event_base_t base, int32_t id, void *data)
+{
+    if (base == WIFI_EVENT && id == WIFI_EVENT_STA_START) {
+        esp_wifi_connect();
+    } else if (base == WIFI_EVENT && id == WIFI_EVENT_STA_DISCONNECTED) {
+        s_sta_ip[0] = 0;
+        vTaskDelay(pdMS_TO_TICKS(5000));   /* laeuft im Event-Task, kurz und unkritisch */
+        esp_wifi_connect();
+    } else if (base == IP_EVENT && id == IP_EVENT_STA_GOT_IP) {
+        ip_event_got_ip_t *e = data;
+        snprintf(s_sta_ip, sizeof(s_sta_ip), IPSTR, IP2STR(&e->ip_info.ip));
+        ESP_LOGI(TAG, "Heim-WLAN '%s' verbunden: http://%s/", s_sta_ssid, s_sta_ip);
+    }
+}
+
 static void wifi_ap_start(void)
 {
     ESP_ERROR_CHECK(esp_netif_init());
     ESP_ERROR_CHECK(esp_event_loop_create_default());
     esp_netif_create_default_wifi_ap();
+
+    char sta_pass[65];
+    sta_load(s_sta_ssid, sizeof(s_sta_ssid), sta_pass, sizeof(sta_pass));
+    bool sta = s_sta_ssid[0] != 0;
+    if (sta) {
+        esp_netif_t *n = esp_netif_create_default_wifi_sta();
+        esp_netif_set_hostname(n, "kettler-bridge");
+        esp_event_handler_register(WIFI_EVENT, ESP_EVENT_ANY_ID, wifi_event, NULL);
+        esp_event_handler_register(IP_EVENT, IP_EVENT_STA_GOT_IP, wifi_event, NULL);
+    }
 
     wifi_init_config_t cfg = WIFI_INIT_CONFIG_DEFAULT();
     ESP_ERROR_CHECK(esp_wifi_init(&cfg));
@@ -309,8 +414,15 @@ static void wifi_ap_start(void)
     ap.ap.max_connection = 2;
     ap.ap.authmode = strlen(CONFIG_KB_WIFI_AP_PASS) >= 8 ? WIFI_AUTH_WPA2_PSK : WIFI_AUTH_OPEN;
 
-    ESP_ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_AP));
+    ESP_ERROR_CHECK(esp_wifi_set_mode(sta ? WIFI_MODE_APSTA : WIFI_MODE_AP));
     ESP_ERROR_CHECK(esp_wifi_set_config(WIFI_IF_AP, &ap));
+    if (sta) {
+        wifi_config_t sc = {0};
+        strlcpy((char *)sc.sta.ssid, s_sta_ssid, sizeof(sc.sta.ssid));
+        strlcpy((char *)sc.sta.password, sta_pass, sizeof(sc.sta.password));
+        ESP_ERROR_CHECK(esp_wifi_set_config(WIFI_IF_STA, &sc));
+        ESP_LOGI(TAG, "verbinde mit Heim-WLAN '%s'", s_sta_ssid);
+    }
     ESP_ERROR_CHECK(esp_wifi_start());
     /* ESP32-C3 SuperMini: das Antennen-Layout verkraftet volle Sendeleistung schlecht,
      * WLAN ist dann oft unsichtbar. 8,5 dBm (Einheit 0,25 dBm) ist die verbreitete Abhilfe. */
@@ -331,7 +443,7 @@ esp_err_t web_init(void)
 
     httpd_config_t cfg = HTTPD_DEFAULT_CONFIG();
     cfg.stack_size = 6144;
-    cfg.max_uri_handlers = 10;
+    cfg.max_uri_handlers = 16;
     httpd_handle_t srv = NULL;
     esp_err_t err = httpd_start(&srv, &cfg);
     if (err != ESP_OK) return err;
@@ -345,6 +457,8 @@ esp_err_t web_init(void)
         {.uri = "/api/config",      .method = HTTP_GET,  .handler = h_config_get},
         {.uri = "/api/config",      .method = HTTP_POST, .handler = h_config_post},
         {.uri = "/api/ota",         .method = HTTP_POST, .handler = h_ota},
+        {.uri = "/api/log",         .method = HTTP_GET,  .handler = h_log},
+        {.uri = "/api/wifi",        .method = HTTP_POST, .handler = h_wifi},
     };
     for (size_t i = 0; i < sizeof(uris) / sizeof(uris[0]); i++) {
         httpd_register_uri_handler(srv, &uris[i]);

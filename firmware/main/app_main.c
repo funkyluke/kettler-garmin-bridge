@@ -6,6 +6,7 @@
 #include "hr_out.h"
 #include "ble.h"
 #include "web.h"
+#include "logbuf.h"
 #include "driver/gpio.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
@@ -53,6 +54,7 @@ static void led_task(void *arg)
 
 void app_main(void)
 {
+    logbuf_init();   /* ab hier landen alle Logs auch im WLAN-Puffer (/api/log) */
     esp_err_t err = nvs_flash_init();
     if (err == ESP_ERR_NVS_NO_FREE_PAGES || err == ESP_ERR_NVS_NEW_VERSION_FOUND) {
         ESP_ERROR_CHECK(nvs_flash_erase());

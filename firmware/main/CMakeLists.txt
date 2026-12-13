@@ -7,7 +7,7 @@ if(IDF_VERSION_MAJOR LESS 6)
 endif()
 
 idf_component_register(
-    SRCS "app_main.c" "config.c" "sensors.c" "ble.c" "hr_out.c" "web.c"
+    SRCS "app_main.c" "config.c" "sensors.c" "ble.c" "hr_out.c" "web.c" "logbuf.c"
     INCLUDE_DIRS "."
     REQUIRES ${kb_requires}
 )
