@@ -41,6 +41,8 @@ static const char INDEX_HTML[] =
 ".grid{display:grid;grid-template-columns:repeat(4,1fr);gap:4px}.ok{color:#080}.no{color:#a00}"
 "</style></head><body><h1>Kettler Bridge</h1>"
 "<h2>Status</h2><table id=st></table>"
+"<h2>HF-Test</h2><p>Gibt eine feste Pulsfrequenz an den Kettler aus, unabhängig von der Uhr (endet nach 30 min).</p>"
+"<p><input id=tb type=number min=30 max=240 value=120> bpm <button onclick=hrt(1)>Start</button> <button onclick=hrt(0)>Stopp</button> <span id=tm></span></p>"
 "<h2>Stufen lernen</h2><p>Stufe am Kettler einstellen, Motor zur Ruhe kommen lassen, dann passende Taste drücken (dauert 2 s).</p>"
 "<div class=grid id=lv></div><p><button onclick=reset()>Gelernte Stufen löschen</button> <span id=lm></span></p>"
 "<h2>Einstellungen</h2><table>"
@@ -62,12 +64,14 @@ static const char INDEX_HTML[] =
 "<tr><td>Geschwindigkeit</td><td>${s.speed_kmh.toFixed(1)} km/h</td></tr>"
 "<tr><td>Poti-Schleifer</td><td>${s.wiper_mv} mV (gefiltert ${s.wiper_filt_mv.toFixed(0)})</td></tr>"
 "<tr><td>HF von der Uhr</td><td>${s.hr_bpm} bpm</td></tr>"
+"<tr><td>HF-Ausgabe an Kettler</td><td>${s.hr_out_bpm} bpm${s.hr_test?' (TEST)':''}</td></tr>"
 "<tr><td>Uhr als Sensor verbunden</td><td>${yn(s.sensor_conn)}</td></tr>"
 "<tr><td>HF-Quelle verbunden</td><td>${yn(s.hr_conn)}</td></tr>"
 "<tr><td>Firmware</td><td>${s.fw}</td></tr>`}catch(e){}}"
 "setInterval(poll,1000);poll();"
 "async function learn(n){$('lm').textContent='Stufe '+n+' wird gemessen…';"
 "let r=await fetch('/api/learn?level='+n,{method:'POST'});$('lm').textContent=await r.text()}"
+"async function hrt(on){let b=on?Number($('tb').value):0;let r=await fetch('/api/hrtest?bpm='+b,{method:'POST'});$('tm').textContent=await r.text()}"
 "async function reset(){let r=await fetch('/api/learn_reset',{method:'POST'});$('lm').textContent=await r.text()}"
 "const F=['power_k','kmh_per_rpm','wheel_mm','hr_out_max','hr_name_prefix'];"
 "async function load(){let c=await (await fetch('/api/config')).json();F.forEach(f=>$(f).value=c[f])}"
@@ -109,6 +113,8 @@ static esp_err_t h_status(httpd_req_t *req)
     cJSON_AddNumberToObject(r, "wiper_mv", s.wiper_mv);
     cJSON_AddNumberToObject(r, "wiper_filt_mv", s.wiper_filt_mv);
     cJSON_AddNumberToObject(r, "hr_bpm", hr_out_age_ms() < 5000 ? hr_out_get_bpm() : 0);
+    cJSON_AddNumberToObject(r, "hr_out_bpm", hr_out_effective_bpm());
+    cJSON_AddNumberToObject(r, "hr_test", hr_out_get_test());
     cJSON_AddBoolToObject(r, "sensor_conn", ble_sensor_connected());
     cJSON_AddBoolToObject(r, "hr_conn", ble_hr_connected());
     cJSON_AddStringToObject(r, "fw", app->version);
@@ -139,6 +145,25 @@ static esp_err_t h_learn(httpd_req_t *req)
     snprintf(msg, sizeof(msg), "Stufe %d = %.0f mV gespeichert%s (%d/16 gelernt)",
              level, mv, err == ESP_OK ? "" : " (NVS-Fehler!)", learned);
     ESP_LOGI(TAG, "%s", msg);
+    return httpd_resp_sendstr(req, msg);
+}
+
+static esp_err_t h_hrtest(httpd_req_t *req)
+{
+    char q[32], v[8];
+    int bpm = -1;
+    if (httpd_req_get_url_query_str(req, q, sizeof(q)) == ESP_OK &&
+        httpd_query_key_value(q, "bpm", v, sizeof(v)) == ESP_OK) {
+        bpm = atoi(v);
+    }
+    if (bpm < 0 || bpm > 240 || (bpm > 0 && bpm < 30)) {
+        httpd_resp_set_status(req, "400 Bad Request");
+        return httpd_resp_sendstr(req, "bpm muss 0 (aus) oder 30..240 sein");
+    }
+    hr_out_set_test((uint8_t)bpm);
+    char msg[48];
+    if (bpm) snprintf(msg, sizeof(msg), "Test laeuft: %d bpm", bpm);
+    else snprintf(msg, sizeof(msg), "Test aus");
     return httpd_resp_sendstr(req, msg);
 }
 
@@ -301,6 +326,7 @@ esp_err_t web_init(void)
         {.uri = "/api/status",      .method = HTTP_GET,  .handler = h_status},
         {.uri = "/api/learn",       .method = HTTP_POST, .handler = h_learn},
         {.uri = "/api/learn_reset", .method = HTTP_POST, .handler = h_learn_reset},
+        {.uri = "/api/hrtest",      .method = HTTP_POST, .handler = h_hrtest},
         {.uri = "/api/config",      .method = HTTP_GET,  .handler = h_config_get},
         {.uri = "/api/config",      .method = HTTP_POST, .handler = h_config_post},
         {.uri = "/api/ota",         .method = HTTP_POST, .handler = h_ota},
