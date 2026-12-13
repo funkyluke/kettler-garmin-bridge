@@ -22,6 +22,12 @@ Stand 13.12.2026. Ersetzt v0 (externe Box mit Display).
 
 ## Schaltung
 
+![Schaltplan v1](schaltplan_v1.svg)
+
+Als PDF: [schaltplan_v1.pdf](schaltplan_v1.pdf). Quelle: `schaltplan_v1.py` (schemdraw), neu erzeugen mit `python schaltplan_v1.py`.
+
+Textfassung:
+
 ```
                                      U1 TPSM84203EAB
 13 V (7806 IN) ──F1 250 mA PTC──┬──► Pin 1 VIN    Pin 3 VOUT ──┬──┬──► ESP32 3V3
