@@ -5,7 +5,7 @@ Stand 13.12.2026. Ersetzt v0 (externe Box mit Display).
 ## Entscheidungen
 - Einbau **im Cockpit-Gehäuse**, Abgriff direkt auf der Cockpit-Platine.
 - **Kein Display.** Board: ESP32-S3 SuperMini (oder Seeed XIAO ESP32-S3). Status per Onboard-LED.
-- **Versorgung:** 13 V vor dem 7806, eigener Buck auf 3,3 V. Der 7806 wird nicht zusätzlich belastet.
+- **Versorgung:** 13 V vor dem 7806, eigener Buck auf 3,3 V: **TI TPSM84203EAB** (Luke hat ihn vorrätig). Der 7806 wird nicht zusätzlich belastet.
 - **Konfiguration + OTA:** Webserver im ESP32 (Lernfunktion für die Stufen, Firmware-Update).
 
 ## Messwerte (Luke, 13.12.)
@@ -23,10 +23,24 @@ Stand 13.12.2026. Ersetzt v0 (externe Box mit Display).
 ## Schaltung
 
 ```
-13 V (7806 IN) ──F1 250 mA PTC──┬── C3 10 µF/25 V ── GND
-                                └── Buck IN   Buck OUT 3,3 V ──► ESP32 3V3
-GND (7806 Mitte) ─────────────────── Buck GND ─────────────────► ESP32 GND
+                                     U1 TPSM84203EAB
+13 V (7806 IN) ──F1 250 mA PTC──┬──► Pin 1 VIN    Pin 3 VOUT ──┬──┬──► ESP32 3V3
+                                │                              │  │
+                         C3 10 µF/50 V X7R            C5 47 µF  C6 47 µF   (10 V X5R/X7R, Keramik)
+                                │                              │  │
+GND (7806 Mitte) ───────────────┴──── Pin 2 GND ───────────────┴──┴──► ESP32 GND
+```
 
+**U1 TPSM84203EAB** (Datenblatt TI SLUSCV7A):
+- 3-Pin-TO-220-Bauform, Pinfolge 1 VIN, 2 GND, 3 VOUT, also dieselbe wie beim 7806. Er ersetzt den 7806 aber **nicht**, der Kettler braucht weiter seine 6 V.
+- Eingang 4,5–28 V. 13 V aus dem semi-regulierten Netzteil passen, auch wenn es im Leerlauf höher liegt.
+- Ausgang fest 3,3 V / max. 1,5 A, 400 kHz, kein Enable-Pin. Kein Kühlkörper nötig: der ESP zieht < 0,5 A, also ca. 0,15 A aus 13 V.
+- **Pflicht laut Datenblatt:** ≥ 10 µF Keramik am Eingang (X5R/X7R, Spannung über max. VIN) und ≥ 94 µF Keramik am Ausgang (2 × 47 µF, zulässig 94–470 µF). Ohne die Ausgangskondensatoren kann der Regler instabil werden.
+- C3 und C5/C6 direkt an die Pins setzen, mit kurzen Wegen nach Pin 2.
+- 50 V für C3, weil Keramik-Kondensatoren bei DC-Vorspannung stark an Kapazität verlieren. 25 V ginge auch, dann besser 2 × 10 µF.
+- 3,3 V gehen an den 3V3-Pin des Boards, nicht an 5V/VBUS. Beim Flashen über USB das 13-V-Netz abziehen (oder nur per OTA aktualisieren), damit Board-LDO und TPSM nicht gegeneinander arbeiten.
+
+```
 weiß (Reed) ──── R1 10 k ──┬──────────────► GPIO4  (Interrupt, fallende Flanke, kein Pull-up)
                            ├── D1 BAT54 (Anode GPIO-Seite) ──► 3V3   (klemmt die 3,9 V)
                            └── C1 10 nF ── GND
@@ -56,8 +70,8 @@ Hinweise:
 | # | Teil | Zweck | ca. Preis |
 |---|---|---|---|
 | 1 | ESP32-S3 SuperMini (oder XIAO ESP32-S3) | MCU, BLE, WLAN | 5–8 € |
-| 2 | Pololu D24V5F3 (3,3 V/500 mA) oder MP1584-Modul | Buck 13 V → 3,3 V | 2–6 € |
-| 3 | PTC-Sicherung 250 mA, C3 10 µF/25 V | Absicherung, Eingangspuffer | – |
+| 2 | U1 TI TPSM84203EAB (3,3 V/1,5 A, TO-220-Bauform) | Buck 13 V → 3,3 V | vorhanden |
+| 3 | PTC-Sicherung 250 mA; C3 10 µF/50 V X7R (Keramik); C5, C6 je 47 µF/10 V X5R/X7R (Keramik, z. B. 1206/1210) | Absicherung, Ein-/Ausgangskondensatoren U1 (Pflicht laut Datenblatt) | 1–2 € |
 | 4 | R1–R3 10 kΩ, R4 1 kΩ | Schutz/Filter | – |
 | 5 | C1 10 nF, C2/C4 100 nF | Filter | – |
 | 6 | D1 BAT54 | Klemmung Reed | – |
