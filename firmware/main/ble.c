@@ -45,6 +45,26 @@ static uint16_t s_periph_conn[MAX_PERIPH] = { BLE_HS_CONN_HANDLE_NONE, BLE_HS_CO
 static uint16_t s_hr_conn = BLE_HS_CONN_HANDLE_NONE;
 static uint16_t s_hr_svc_end;
 static uint16_t s_hr_val_handle;
+static uint16_t s_hr_cccd_handle;
+static bool s_hr_shared;          /* HF ueber die bestehende Sensor-Verbindung der Uhr */
+static bool s_hr_active;          /* Notifications laufen */
+static bool s_hr_svc_found;
+static bool s_hr_sec_tried;
+static char s_hr_status[64] = "startet";
+
+static portMUX_TYPE s_seen_mux = portMUX_INITIALIZER_UNLOCKED;
+static ble_seen_t s_seen[BLE_SEEN_MAX];
+static int s_seen_n;
+
+static void hr_set_status(const char *msg)
+{
+    strlcpy(s_hr_status, msg, sizeof(s_hr_status));
+    ESP_LOGI(TAG, "HF: %s", msg);
+}
+static void hr_try_shared(uint16_t conn);
+static void hr_reset(const char *why);
+static int central_gap_event(struct ble_gap_event *ev, void *arg);
+static void parse_hr(struct os_mbuf *om);
 
 static void start_advertising(void);
 static void start_scan(void);
@@ -170,6 +190,9 @@ static int periph_gap_event(struct ble_gap_event *ev, void *arg)
             if (slot >= 0) {
                 s_periph_conn[slot] = ev->connect.conn_handle;
                 ESP_LOGI(TAG, "Sensor verbunden (conn %d)", ev->connect.conn_handle);
+                /* Die Uhr ist schon verbunden: HF direkt ueber diese Verbindung versuchen.
+                 * Ein zweiter Verbindungsaufbau zur selben Uhr scheitert sonst. */
+                hr_try_shared(ev->connect.conn_handle);
             } else {
                 ble_gap_terminate(ev->connect.conn_handle, BLE_ERR_CONN_LIMIT);
             }
@@ -185,8 +208,15 @@ static int periph_gap_event(struct ble_gap_event *ev, void *arg)
             }
         }
         ESP_LOGI(TAG, "Sensor getrennt (Grund 0x%x)", ev->disconnect.reason);
+        if (s_hr_shared && ev->disconnect.conn.conn_handle == s_hr_conn) {
+            hr_reset("Uhr getrennt, suche HF-Quelle");
+        }
         start_advertising();
         return 0;
+    case BLE_GAP_EVENT_NOTIFY_RX:
+    case BLE_GAP_EVENT_ENC_CHANGE:
+        /* gehoert zur HF ueber die geteilte Verbindung */
+        return central_gap_event(ev, arg);
     case BLE_GAP_EVENT_ADV_COMPLETE:
         start_advertising();
         return 0;
@@ -241,16 +271,36 @@ static void start_advertising(void)
 
 static int hr_cccd_written(uint16_t conn, const struct ble_gatt_error *err, struct ble_gatt_attr *attr, void *arg)
 {
-    ESP_LOGI(TAG, "HF-Benachrichtigungen %s", err->status == 0 ? "aktiv" : "fehlgeschlagen");
+    if (err->status == 0) {
+        s_hr_active = true;
+        hr_set_status(s_hr_shared ? "HF aktiv (ueber Sensor-Verbindung der Uhr)" : "HF aktiv (eigene Verbindung)");
+        return 0;
+    }
+    int att = err->status - BLE_HS_ERR_ATT_BASE;
+    if ((att == BLE_ATT_ERR_INSUFFICIENT_AUTHEN || att == BLE_ATT_ERR_INSUFFICIENT_ENC) && !s_hr_sec_tried) {
+        s_hr_sec_tried = true;
+        hr_set_status("HF braucht Kopplung, starte Verschluesselung");
+        ble_gap_security_initiate(conn);
+        return 0;
+    }
+    char msg[64];
+    snprintf(msg, sizeof(msg), "HF-Anmeldung abgelehnt (Fehler %d)", err->status);
+    hr_reset(msg);
     return 0;
+}
+
+static void hr_write_cccd(uint16_t conn)
+{
+    static const uint8_t enable[2] = { 0x01, 0x00 };
+    ble_gattc_write_flat(conn, s_hr_cccd_handle, enable, sizeof(enable), hr_cccd_written, NULL);
 }
 
 static int hr_dsc_disc(uint16_t conn, const struct ble_gatt_error *err, uint16_t chr_val_handle,
                        const struct ble_gatt_dsc *dsc, void *arg)
 {
     if (err->status == 0 && ble_uuid_u16(&dsc->uuid.u) == UUID_DSC_CCCD) {
-        static const uint8_t enable[2] = { 0x01, 0x00 };
-        ble_gattc_write_flat(conn, dsc->handle, enable, sizeof(enable), hr_cccd_written, NULL);
+        s_hr_cccd_handle = dsc->handle;
+        hr_write_cccd(conn);
         return BLE_HS_EDONE;
     }
     if (err->status == BLE_HS_EDONE) {
@@ -269,8 +319,12 @@ static int hr_chr_disc(uint16_t conn, const struct ble_gatt_error *err, const st
         if (s_hr_val_handle) {
             ble_gattc_disc_all_dscs(conn, s_hr_val_handle, s_hr_svc_end, hr_dsc_disc, NULL);
         } else {
-            ESP_LOGW(TAG, "keine HR-Measurement-Characteristic gefunden");
-            ble_gap_terminate(conn, BLE_ERR_REM_USER_CONN_TERM);
+            if (s_hr_shared) {
+                hr_reset("Uhr: HRS ohne Messwert, suche weiter");
+            } else {
+                hr_set_status("keine HR-Measurement-Characteristic");
+                ble_gap_terminate(conn, BLE_ERR_REM_USER_CONN_TERM);
+            }
         }
     }
     return 0;
@@ -279,15 +333,93 @@ static int hr_chr_disc(uint16_t conn, const struct ble_gatt_error *err, const st
 static int hr_svc_disc(uint16_t conn, const struct ble_gatt_error *err, const struct ble_gatt_svc *svc, void *arg)
 {
     if (err->status == 0) {
+        s_hr_svc_found = true;
         s_hr_svc_end = svc->end_handle;
         s_hr_val_handle = 0;
         ble_gattc_disc_all_chrs(conn, svc->start_handle, svc->end_handle, hr_chr_disc, NULL);
         return BLE_HS_EDONE;
     }
-    if (err->status != BLE_HS_EDONE) {
+    if (err->status == BLE_HS_EDONE && !s_hr_svc_found) {
+        if (s_hr_shared) {
+            hr_reset("Uhr bietet ueber die Sensor-Verbindung keine HF an, suche per Scan");
+        } else {
+            hr_set_status("Quelle hat keinen HR-Service");
+            ble_gap_terminate(conn, BLE_ERR_REM_USER_CONN_TERM);
+        }
+    } else if (err->status != 0 && err->status != BLE_HS_EDONE) {
         ESP_LOGW(TAG, "HR-Service-Suche: %d", err->status);
     }
     return 0;
+}
+
+static void hr_try_shared(uint16_t conn)
+{
+    if (s_hr_conn != BLE_HS_CONN_HANDLE_NONE) {
+        return;
+    }
+    s_hr_conn = conn;
+    s_hr_shared = true;
+    s_hr_active = false;
+    s_hr_svc_found = false;
+    s_hr_sec_tried = false;
+    s_hr_val_handle = 0;
+    hr_set_status("pruefe HF ueber die Sensor-Verbindung der Uhr");
+    ble_gattc_disc_svc_by_uuid(conn, BLE_UUID16_DECLARE(UUID_SVC_HRS), hr_svc_disc, NULL);
+}
+
+static void hr_reset(const char *why)
+{
+    s_hr_conn = BLE_HS_CONN_HANDLE_NONE;
+    s_hr_shared = false;
+    s_hr_active = false;
+    s_hr_val_handle = 0;
+    hr_out_set_bpm(0);
+    hr_set_status(why);
+    start_scan();
+}
+
+static void seen_add(const struct ble_gap_disc_desc *d, const struct ble_hs_adv_fields *f, bool hrs)
+{
+    char addr[18];
+    const uint8_t *a = d->addr.val;
+    snprintf(addr, sizeof(addr), "%02x:%02x:%02x:%02x:%02x:%02x", a[5], a[4], a[3], a[2], a[1], a[0]);
+    portENTER_CRITICAL(&s_seen_mux);
+    int idx = -1;
+    for (int i = 0; i < s_seen_n; i++) {
+        if (strcmp(s_seen[i].addr, addr) == 0) { idx = i; break; }
+    }
+    if (idx < 0) {
+        if (s_seen_n < BLE_SEEN_MAX) {
+            idx = s_seen_n++;
+        } else {
+            memmove(&s_seen[0], &s_seen[1], sizeof(s_seen[0]) * (BLE_SEEN_MAX - 1));
+            idx = BLE_SEEN_MAX - 1;
+        }
+        memset(&s_seen[idx], 0, sizeof(s_seen[idx]));
+        strlcpy(s_seen[idx].addr, addr, sizeof(s_seen[idx].addr));
+    }
+    s_seen[idx].rssi = d->rssi;
+    if (hrs) s_seen[idx].hrs = true;
+    if (f->name && f->name_len) {
+        size_t n = f->name_len < sizeof(s_seen[idx].name) - 1 ? f->name_len : sizeof(s_seen[idx].name) - 1;
+        memcpy(s_seen[idx].name, f->name, n);
+        s_seen[idx].name[n] = 0;
+    }
+    portEXIT_CRITICAL(&s_seen_mux);
+}
+
+int ble_get_seen(ble_seen_t *out, int max)
+{
+    portENTER_CRITICAL(&s_seen_mux);
+    int n = s_seen_n < max ? s_seen_n : max;
+    memcpy(out, s_seen, sizeof(ble_seen_t) * n);
+    portEXIT_CRITICAL(&s_seen_mux);
+    return n;
+}
+
+const char *ble_hr_status(void)
+{
+    return s_hr_status;
 }
 
 static void parse_hr(struct os_mbuf *om)
@@ -305,15 +437,19 @@ static void parse_hr(struct os_mbuf *om)
     hr_out_set_bpm(bpm > 255 ? 255 : (uint8_t)bpm);
 }
 
-static bool adv_matches(const struct ble_hs_adv_fields *f)
+static bool adv_has_hrs(const struct ble_hs_adv_fields *f)
 {
-    bool has_hrs = false;
     for (int i = 0; i < f->num_uuids16; i++) {
         if (ble_uuid_u16(&f->uuids16[i].u) == UUID_SVC_HRS) {
-            has_hrs = true;
+            return true;
         }
     }
-    if (!has_hrs) {
+    return false;
+}
+
+static bool adv_matches(const struct ble_hs_adv_fields *f)
+{
+    if (!adv_has_hrs(f)) {
         return false;
     }
     size_t plen = strlen(g_cfg.hr_name_prefix);
@@ -328,11 +464,15 @@ static int central_gap_event(struct ble_gap_event *ev, void *arg)
     switch (ev->type) {
     case BLE_GAP_EVENT_DISC: {
         struct ble_hs_adv_fields f;
-        if (ble_hs_adv_parse_fields(&f, ev->disc.data, ev->disc.length_data) != 0 || !adv_matches(&f)) {
+        if (ble_hs_adv_parse_fields(&f, ev->disc.data, ev->disc.length_data) != 0) {
+            return 0;
+        }
+        seen_add(&ev->disc, &f, adv_has_hrs(&f));
+        if (s_hr_conn != BLE_HS_CONN_HANDLE_NONE || !adv_matches(&f)) {
             return 0;
         }
         ble_gap_disc_cancel();
-        ESP_LOGI(TAG, "HF-Quelle gefunden, verbinde");
+        hr_set_status("HF-Quelle im Scan gefunden, verbinde");
         int rc = ble_gap_connect(s_own_addr_type, &ev->disc.addr, 10000, NULL, central_gap_event, NULL);
         if (rc) {
             ESP_LOGW(TAG, "connect: %d", rc);
@@ -348,17 +488,33 @@ static int central_gap_event(struct ble_gap_event *ev, void *arg)
     case BLE_GAP_EVENT_CONNECT:
         if (ev->connect.status == 0) {
             s_hr_conn = ev->connect.conn_handle;
-            ESP_LOGI(TAG, "mit HF-Quelle verbunden");
+            s_hr_shared = false;
+            s_hr_active = false;
+            s_hr_svc_found = false;
+            s_hr_sec_tried = false;
+            hr_set_status("mit HF-Quelle verbunden, suche HR-Service");
             ble_gattc_disc_svc_by_uuid(s_hr_conn, BLE_UUID16_DECLARE(UUID_SVC_HRS), hr_svc_disc, NULL);
         } else {
+            char msg[64];
+            snprintf(msg, sizeof(msg), "Verbindung zur HF-Quelle fehlgeschlagen (%d)", ev->connect.status);
+            hr_set_status(msg);
             start_scan();
         }
         return 0;
-    case BLE_GAP_EVENT_DISCONNECT:
-        ESP_LOGI(TAG, "HF-Quelle getrennt (Grund 0x%x)", ev->disconnect.reason);
-        s_hr_conn = BLE_HS_CONN_HANDLE_NONE;
-        hr_out_set_bpm(0);
-        start_scan();
+    case BLE_GAP_EVENT_DISCONNECT: {
+        char msg[64];
+        snprintf(msg, sizeof(msg), "HF-Quelle getrennt (Grund 0x%x)", ev->disconnect.reason);
+        hr_reset(msg);
+        return 0;
+    }
+    case BLE_GAP_EVENT_ENC_CHANGE:
+        if (ev->enc_change.conn_handle == s_hr_conn && s_hr_cccd_handle && !s_hr_active) {
+            if (ev->enc_change.status == 0) {
+                hr_write_cccd(s_hr_conn);
+            } else if (s_hr_shared) {
+                hr_reset("Kopplung fuer HF fehlgeschlagen, suche per Scan");
+            }
+        }
         return 0;
     case BLE_GAP_EVENT_NOTIFY_RX:
         if (ev->notify_rx.conn_handle == s_hr_conn && ev->notify_rx.attr_handle == s_hr_val_handle) {
@@ -420,7 +576,7 @@ bool ble_sensor_connected(void)
 
 bool ble_hr_connected(void)
 {
-    return s_hr_conn != BLE_HS_CONN_HANDLE_NONE;
+    return s_hr_active;
 }
 
 esp_err_t ble_init(void)

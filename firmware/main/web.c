@@ -41,6 +41,7 @@ static const char INDEX_HTML[] =
 ".grid{display:grid;grid-template-columns:repeat(4,1fr);gap:4px}.ok{color:#080}.no{color:#a00}"
 "</style></head><body><h1>Kettler Bridge</h1>"
 "<h2>Status</h2><table id=st></table>"
+"<h2>Bluetooth-Geräte in Reichweite</h2><table id=bs></table>"
 "<h2>HF-Test</h2><p>Gibt eine feste Pulsfrequenz an den Kettler aus, unabhängig von der Uhr (endet nach 30 min).</p>"
 "<p><input id=tb type=number min=30 max=240 value=120> bpm <button onclick=hrt(1)>Start</button> <button onclick=hrt(0)>Stopp</button> <span id=tm></span></p>"
 "<h2>Stufen lernen</h2><p>Stufe am Kettler einstellen, Motor zur Ruhe kommen lassen, dann passende Taste drücken (dauert 2 s).</p>"
@@ -67,7 +68,9 @@ static const char INDEX_HTML[] =
 "<tr><td>HF-Ausgabe an Kettler</td><td>${s.hr_out_bpm} bpm${s.hr_test?' (TEST)':''}</td></tr>"
 "<tr><td>Uhr als Sensor verbunden</td><td>${yn(s.sensor_conn)}</td></tr>"
 "<tr><td>HF-Quelle verbunden</td><td>${yn(s.hr_conn)}</td></tr>"
-"<tr><td>Firmware</td><td>${s.fw}</td></tr>`}catch(e){}}"
+"<tr><td>HF-Suche</td><td>${s.hr_status}</td></tr>"
+"<tr><td>Firmware</td><td>${s.fw}</td></tr>`;"
+"$('bs').innerHTML=s.ble_seen.map(d=>`<tr><td>${d.name||'(ohne Name)'}<br><small>${d.addr}</small></td><td>${d.rssi} dBm${d.hrs?' · <b>HF</b>':''}</td></tr>`).join('')||'<tr><td>noch nichts gefunden</td></tr>'}catch(e){}}"
 "setInterval(poll,1000);poll();"
 "async function learn(n){$('lm').textContent='Stufe '+n+' wird gemessen…';"
 "let r=await fetch('/api/learn?level='+n,{method:'POST'});$('lm').textContent=await r.text()}"
@@ -117,6 +120,18 @@ static esp_err_t h_status(httpd_req_t *req)
     cJSON_AddNumberToObject(r, "hr_test", hr_out_get_test());
     cJSON_AddBoolToObject(r, "sensor_conn", ble_sensor_connected());
     cJSON_AddBoolToObject(r, "hr_conn", ble_hr_connected());
+    cJSON_AddStringToObject(r, "hr_status", ble_hr_status());
+    ble_seen_t seen[BLE_SEEN_MAX];
+    int ns = ble_get_seen(seen, BLE_SEEN_MAX);
+    cJSON *sa = cJSON_AddArrayToObject(r, "ble_seen");
+    for (int i = 0; i < ns; i++) {
+        cJSON *o = cJSON_CreateObject();
+        cJSON_AddStringToObject(o, "name", seen[i].name);
+        cJSON_AddStringToObject(o, "addr", seen[i].addr);
+        cJSON_AddNumberToObject(o, "rssi", seen[i].rssi);
+        cJSON_AddBoolToObject(o, "hrs", seen[i].hrs);
+        cJSON_AddItemToArray(sa, o);
+    }
     cJSON_AddStringToObject(r, "fw", app->version);
     return send_json(req, r);
 }
