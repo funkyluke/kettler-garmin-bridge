@@ -378,8 +378,9 @@ static void start_scan(void)
     struct ble_gap_disc_params p = { 0 };
     p.passive = 0;          /* aktiv, damit wir den Namen aus der Scan-Response bekommen */
     p.filter_duplicates = 1;
-    p.itvl = 0x50;
-    p.window = 0x30;
+    /* niedriger Duty-Cycle (10 %), damit WLAN (gleiches Radio, Koexistenz) Luft bekommt */
+    p.itvl = 0xA0;    /* 100 ms */
+    p.window = 0x10;  /* 10 ms */
     int rc = ble_gap_disc(s_own_addr_type, 30000, &p, central_gap_event, NULL);
     if (rc && rc != BLE_HS_EALREADY) {
         ESP_LOGE(TAG, "scan start: %d", rc);
