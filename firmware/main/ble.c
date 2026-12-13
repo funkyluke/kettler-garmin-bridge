@@ -557,6 +557,12 @@ static int central_gap_event(struct ble_gap_event *ev, void *arg)
         if (s_hr_conn != BLE_HS_CONN_HANDLE_NONE || !adv_matches(&f)) {
             return 0;
         }
+        /* Geraet ist schon als Sensor-Zentrale verbunden: zweite Verbindung lehnt der Controller ab */
+        struct ble_gap_conn_desc cd;
+        if (ble_gap_conn_find_by_addr(&ev->disc.addr, &cd) == 0) {
+            hr_set_status("HF-Quelle ist schon als Sensor verbunden, keine zweite Verbindung moeglich");
+            return 0;
+        }
         int64_t t = esp_timer_get_time();
         if (s_last_connect_try && t - s_last_connect_try < CONNECT_BACKOFF_US) {
             return 0;   /* Backoff nach Fehlversuch */
@@ -653,9 +659,11 @@ static void on_sync(void)
                      rnd.val[5], rnd.val[4], rnd.val[3], rnd.val[2], rnd.val[1], rnd.val[0]);
         }
     }
+#if CONFIG_KB_HR_FIRST
     if (s_have_rnd_addr) {
         adv_hold_begin();
     }
+#endif
     start_advertising();
     start_scan();
 }
@@ -693,9 +701,11 @@ void ble_set_standby(bool standby)
     } else {
         ESP_LOGI(TAG, "Bluetooth aktiv");
         hr_set_status("suche HF-Quelle");
+#if CONFIG_KB_HR_FIRST
         if (s_have_rnd_addr) {
             adv_hold_begin();
         }
+#endif
         start_advertising();
         start_scan();
     }

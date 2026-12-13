@@ -14,6 +14,12 @@ menu "Kettler Bridge"
     config KB_LED_ACTIVE_LOW
         bool "Status-LED ist aktiv low"
         default y
+    config KB_HR_FIRST
+        bool "HF zuerst: eigene HF-Verbindung zur Uhr vor dem Sensor-Advertising (Experiment)"
+        default n
+        help
+            Fenix 6X: HF kommt dann an, aber die Uhr verbindet sich danach nicht mehr als
+            Sensor-Empfaenger. Nur fuer Tests oder wenn keine Leistung/TF gebraucht wird.
     config KB_STANDBY_S
         int "Standby nach so vielen Sekunden ohne Kurbelsignal (0 = nie)"
         default 300
