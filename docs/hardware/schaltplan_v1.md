@@ -42,7 +42,7 @@ GND (7806 Mitte) ───────────────┴──── Pi
 
 ```
 weiß (Reed) ──── R1 10 k ──┬──────────────► GPIO10 (Interrupt, fallende Flanke, kein Pull-up)
-                           ├── D1 BAT54 (Anode GPIO-Seite) ──► 3V3   (klemmt die 3,9 V)
+                           ├── D1 SS34 (Anode GPIO-Seite, Ring/Kathode ──► 3V3)   (klemmt die 3,9 V)
                            └── C1 10 nF ── GND
 
 blau (Schleifer) ─ R2 22 k ─┬─────────────► GPIO0  (ADC1_CH0, 12 dB)
@@ -64,6 +64,7 @@ Hinweise:
 - Nicht verwenden: GPIO2, 8, 9 (Strapping-Pins; 8 = LED, 9 = BOOT-Taste) für Eingänge, GPIO18/19 (USB), GPIO20/21 (UART-Log).
 - R1/C1: τ = 0,1 ms; die eigentliche Entprellung macht die Firmware (Totzeit ~50 ms → bis 1200 U/min unkritisch).
 - D1 + R1 begrenzen den Strom in den GPIO auf < 50 µA, die Kettler-Drehzahlerkennung bleibt unbeeinflusst.
+- D1 = **SS34** (Schottky 40 V/3 A, statt BAT54). Passt: Bei den wenigen µA hier liegt Vf bei ca. 0,2–0,3 V, der GPIO sieht also höchstens ~3,6 V und R1 begrenzt den Strom. Leckstrom (bei 3 V Sperrspannung im µA-Bereich) und ~200 pF Sperrschichtkapazität sind neben R1 10 k und C1 10 nF unkritisch. Eine 1N4007 wäre mit Vf ≈ 0,5–0,6 V zu schwach als Klemme gewesen.
 - ESP32 mit etwas Abstand zu den Empfängermodulen unten und zum Summer montieren; Antenne nicht hinter das Metall des Summers.
 
 ## Anschlüsse am ESP32-C3 SuperMini
@@ -109,5 +110,5 @@ Ansicht von oben (Bauteilseite), USB-C zeigt nach oben. Die Beschriftung auf der
 | 3 | PTC-Sicherung 250 mA; C3 10 µF/50 V X7R (Keramik); C5, C6 je 47 µF/10 V X5R/X7R (Keramik, z. B. 1206/1210) | Absicherung, Ein-/Ausgangskondensatoren U1 (Pflicht laut Datenblatt) | 1–2 € |
 | 4 | R1 10 kΩ, R2/R3 22 kΩ, R5/R6 33 kΩ, R4 1 kΩ | Schutz, ADC-Teiler | – |
 | 5 | C1 10 nF, C2/C4 100 nF | Filter | – |
-| 6 | D1 BAT54 | Klemmung Reed | – |
+| 6 | D1 SS34 (SMA, Schottky 40 V/3 A) | Klemmung Reed | vorhanden |
 | 7 | Litze, Schrumpfschlauch, doppelseitiges Klebepad/Halter | Montage | – |
