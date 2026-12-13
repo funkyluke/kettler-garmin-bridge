@@ -75,6 +75,31 @@ static void start_advertising(void);
 static void start_scan(void);
 static volatile bool s_standby;
 
+/* Reihenfolge: erst die eigene HF-Verbindung zur Uhr aufbauen, dann erst als Sensor werben.
+ * Der Controller lehnt eine zweite ausgehende Verbindung zur Uhr ab (0x0B), wenn die Uhr schon
+ * als Sensor-Zentrale verbunden ist. Advertising wartet daher bis HF laeuft, max. HR_FIRST_US. */
+#define HR_FIRST_US       20000000
+#define CONNECT_BACKOFF_US 10000000
+static volatile bool s_adv_hold;
+static int64_t s_adv_hold_since;
+static int64_t s_last_connect_try;
+
+static void adv_hold_begin(void)
+{
+    s_adv_hold = true;
+    s_adv_hold_since = esp_timer_get_time();
+}
+
+static void adv_release(const char *why)
+{
+    if (!s_adv_hold) {
+        return;
+    }
+    s_adv_hold = false;
+    ESP_LOGI(TAG, "Sensor-Advertising startet (%s)", why);
+    start_advertising();
+}
+
 /* ---- Zweite Identitaet fuer die HF-Verbindung ----
  * Die Uhr ist schon als Zentrale mit uns verbunden (Sensor) und schickt ueber diese Verbindung
  * keine HF. Sie liefert HF aber an jede Zentrale, die sich neu mit ihr verbindet. Deshalb baut die
@@ -169,6 +194,9 @@ static void notify_task(void *arg)
 {
     while (1) {
         vTaskDelay(pdMS_TO_TICKS(1000));
+        if (s_adv_hold && esp_timer_get_time() - s_adv_hold_since > HR_FIRST_US) {
+            adv_release("keine HF-Quelle gefunden");
+        }
         /* Uhr schickt ueber die geteilte Verbindung keine HF? Dann eigene Verbindung per Scan versuchen */
         if (s_hr_shared && s_hr_active && s_hr_notifies == 0 &&
             esp_timer_get_time() - s_hr_active_us > SHARED_NOTIFY_TIMEOUT_US) {
@@ -275,7 +303,7 @@ static int periph_gap_event(struct ble_gap_event *ev, void *arg)
 
 static void start_advertising(void)
 {
-    if (s_standby || ble_gap_adv_active()) {
+    if (s_standby || s_adv_hold || ble_gap_adv_active()) {
         return;
     }
     struct ble_hs_adv_fields f = { 0 };
@@ -317,6 +345,7 @@ static int hr_cccd_written(uint16_t conn, const struct ble_gatt_error *err, stru
         s_hr_active_us = esp_timer_get_time();
         s_hr_notifies = 0;
         hr_set_status(s_hr_shared ? "HF aktiv (ueber Sensor-Verbindung der Uhr)" : "HF aktiv (eigene Verbindung)");
+        adv_release("HF laeuft");
         return 0;
     }
     int att = err->status - BLE_HS_ERR_ATT_BASE;
@@ -418,6 +447,7 @@ static void hr_reset(const char *why)
     s_hr_val_handle = 0;
     hr_out_set_bpm(0);
     hr_set_status(why);
+    adv_release("HF beendet");
     start_scan();
 }
 
@@ -527,6 +557,11 @@ static int central_gap_event(struct ble_gap_event *ev, void *arg)
         if (s_hr_conn != BLE_HS_CONN_HANDLE_NONE || !adv_matches(&f)) {
             return 0;
         }
+        int64_t t = esp_timer_get_time();
+        if (s_last_connect_try && t - s_last_connect_try < CONNECT_BACKOFF_US) {
+            return 0;   /* Backoff nach Fehlversuch */
+        }
+        s_last_connect_try = t;
         ble_gap_disc_cancel();
         hr_set_status("HF-Quelle im Scan gefunden, verbinde");
         uint8_t own = s_have_rnd_addr ? BLE_OWN_ADDR_RANDOM : s_own_addr_type;
@@ -535,6 +570,7 @@ static int central_gap_event(struct ble_gap_event *ev, void *arg)
         s_bypass_dup_check = false;
         if (rc) {
             ESP_LOGW(TAG, "connect: %d", rc);
+            adv_release("HF-Verbindung fehlgeschlagen");
             start_scan();
         }
         return 0;
@@ -557,6 +593,7 @@ static int central_gap_event(struct ble_gap_event *ev, void *arg)
             char msg[64];
             snprintf(msg, sizeof(msg), "Verbindung zur HF-Quelle fehlgeschlagen (%d)", ev->connect.status);
             hr_set_status(msg);
+            adv_release("HF-Verbindung fehlgeschlagen");
             start_scan();
         }
         return 0;
@@ -616,6 +653,9 @@ static void on_sync(void)
                      rnd.val[5], rnd.val[4], rnd.val[3], rnd.val[2], rnd.val[1], rnd.val[0]);
         }
     }
+    if (s_have_rnd_addr) {
+        adv_hold_begin();
+    }
     start_advertising();
     start_scan();
 }
@@ -653,6 +693,9 @@ void ble_set_standby(bool standby)
     } else {
         ESP_LOGI(TAG, "Bluetooth aktiv");
         hr_set_status("suche HF-Quelle");
+        if (s_have_rnd_addr) {
+            adv_hold_begin();
+        }
         start_advertising();
         start_scan();
     }
