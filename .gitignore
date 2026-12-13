@@ -1,0 +1,11 @@
+# Videos / Analyse-Rohdaten
+*.mp4
+*.mov
+analysis/
+# ESP-IDF
+build/
+sdkconfig
+sdkconfig.old
+managed_components/
+dependencies.lock
+.vscode/
