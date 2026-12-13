@@ -21,3 +21,6 @@ void sensors_get(sensors_snapshot_t *out);
 
 /* Mittelt die Schleiferspannung ueber duration_ms (fuer die Lernfunktion). */
 float sensors_average_wiper_mv(uint32_t duration_ms);
+
+/* Zeitpunkt des letzten Kurbelimpulses (esp_timer, us), 0 = noch keiner */
+int64_t sensors_last_pedal_us(void);

@@ -7,12 +7,46 @@
 #include "ble.h"
 #include "web.h"
 #include "logbuf.h"
+#include "hr_out.h"
+#include "esp_timer.h"
 #include "driver/gpio.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "sdkconfig.h"
 
 static const char *TAG = "main";
+
+static volatile bool s_standby;
+
+#if CONFIG_KB_STANDBY_S > 0
+/* Standby: nach KB_STANDBY_S ohne Kurbelimpuls WLAN + Bluetooth aus, beim naechsten Tritt wieder an.
+ * Nicht waehrend HF-Test, Firmware-Update oder solange jemand im Bridge-WLAN haengt. */
+static void standby_task(void *arg)
+{
+    const int64_t timeout_us = (int64_t)CONFIG_KB_STANDBY_S * 1000000;
+    int64_t active_since = esp_timer_get_time();
+    for (;;) {
+        vTaskDelay(pdMS_TO_TICKS(1000));
+        int64_t now = esp_timer_get_time();
+        int64_t pedal = sensors_last_pedal_us();
+        if (!s_standby) {
+            int64_t last = pedal > active_since ? pedal : active_since;
+            if (now - last > timeout_us && hr_out_get_test() == 0 && !web_busy()) {
+                ESP_LOGI(TAG, "%d s kein Trittsignal -> Standby", CONFIG_KB_STANDBY_S);
+                s_standby = true;
+                ble_set_standby(true);
+                web_wifi_standby(true);
+            }
+        } else if (pedal > active_since && now - pedal < 2000000) {
+            ESP_LOGI(TAG, "Trittsignal -> aufwachen");
+            s_standby = false;
+            active_since = now;
+            web_wifi_standby(false);
+            ble_set_standby(false);
+        }
+    }
+}
+#endif
 
 #if CONFIG_KB_GPIO_LED >= 0
 static void led_set(bool on)
@@ -30,6 +64,11 @@ static void led_task(void *arg)
     gpio_reset_pin(CONFIG_KB_GPIO_LED);
     gpio_set_direction(CONFIG_KB_GPIO_LED, GPIO_MODE_OUTPUT);
     for (;;) {
+        if (s_standby) {   /* Standby: LED aus */
+            led_set(false);
+            vTaskDelay(pdMS_TO_TICKS(500));
+            continue;
+        }
         bool sensor = ble_sensor_connected();
         bool hr = ble_hr_connected();
         if (sensor) {
@@ -76,6 +115,9 @@ void app_main(void)
 #endif
 
     /* Neues OTA-Image als gut markieren, sobald alles laeuft */
+#if CONFIG_KB_STANDBY_S > 0
+    xTaskCreate(standby_task, "standby", 3072, NULL, 3, NULL);
+#endif
     esp_ota_mark_app_valid_cancel_rollback();
     ESP_LOGI(TAG, "Kettler Bridge laeuft");
 }

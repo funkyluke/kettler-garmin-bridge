@@ -14,6 +14,9 @@ menu "Kettler Bridge"
     config KB_LED_ACTIVE_LOW
         bool "Status-LED ist aktiv low"
         default y
+    config KB_STANDBY_S
+        int "Standby nach so vielen Sekunden ohne Kurbelsignal (0 = nie)"
+        default 300
     config KB_WIFI_AP_SSID
         string "SSID des Konfigurations-Access-Points"
         default "KettlerBridge"

@@ -68,6 +68,7 @@ static void parse_hr(struct os_mbuf *om);
 
 static void start_advertising(void);
 static void start_scan(void);
+static volatile bool s_standby;
 
 /* ================= GATT-Server ================= */
 
@@ -234,7 +235,7 @@ static int periph_gap_event(struct ble_gap_event *ev, void *arg)
 
 static void start_advertising(void)
 {
-    if (ble_gap_adv_active()) {
+    if (s_standby || ble_gap_adv_active()) {
         return;
     }
     struct ble_hs_adv_fields f = { 0 };
@@ -528,7 +529,7 @@ static int central_gap_event(struct ble_gap_event *ev, void *arg)
 
 static void start_scan(void)
 {
-    if (ble_gap_disc_active()) {
+    if (s_standby || ble_gap_disc_active()) {
         return;
     }
     struct ble_gap_disc_params p = { 0 };
@@ -562,6 +563,33 @@ static void host_task(void *param)
 {
     nimble_port_run();
     nimble_port_freertos_deinit();
+}
+
+void ble_set_standby(bool standby)
+{
+    if (standby == s_standby) {
+        return;
+    }
+    s_standby = standby;
+    if (standby) {
+        ble_gap_adv_stop();
+        ble_gap_disc_cancel();
+        for (int i = 0; i < MAX_PERIPH; i++) {
+            if (s_periph_conn[i] != BLE_HS_CONN_HANDLE_NONE) {
+                ble_gap_terminate(s_periph_conn[i], BLE_ERR_REM_USER_CONN_TERM);
+            }
+        }
+        if (s_hr_conn != BLE_HS_CONN_HANDLE_NONE && !s_hr_shared) {
+            ble_gap_terminate(s_hr_conn, BLE_ERR_REM_USER_CONN_TERM);
+        }
+        hr_set_status("Standby");
+        ESP_LOGI(TAG, "Bluetooth im Standby");
+    } else {
+        ESP_LOGI(TAG, "Bluetooth aktiv");
+        hr_set_status("suche HF-Quelle");
+        start_advertising();
+        start_scan();
+    }
 }
 
 bool ble_sensor_connected(void)

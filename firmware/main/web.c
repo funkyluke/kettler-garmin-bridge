@@ -321,14 +321,37 @@ static void restart_task(void *arg)
     esp_restart();
 }
 
+static volatile bool s_ota_active;
+
+bool web_busy(void)
+{
+    if (s_ota_active) return true;
+    wifi_sta_list_t l;
+    return esp_wifi_ap_get_sta_list(&l) == ESP_OK && l.num > 0;
+}
+
+void web_wifi_standby(bool standby)
+{
+    if (standby) {
+        esp_wifi_stop();
+        ESP_LOGI(TAG, "WLAN im Standby");
+    } else {
+        esp_wifi_start();
+        esp_wifi_set_max_tx_power(34);   /* gilt nur bis zum naechsten Stop */
+        ESP_LOGI(TAG, "WLAN aktiv");
+    }
+}
+
 static esp_err_t h_ota(httpd_req_t *req)
 {
     const esp_partition_t *part = esp_ota_get_next_update_partition(NULL);
     if (!part) return httpd_resp_send_500(req);
 
     esp_ota_handle_t h;
+    s_ota_active = true;
     esp_err_t err = esp_ota_begin(part, OTA_WITH_SEQUENTIAL_WRITES, &h);
     if (err != ESP_OK) {
+        s_ota_active = false;
         ESP_LOGE(TAG, "esp_ota_begin: %s", esp_err_to_name(err));
         return httpd_resp_send_500(req);
     }
@@ -340,10 +363,12 @@ static esp_err_t h_ota(httpd_req_t *req)
         if (n == HTTPD_SOCK_ERR_TIMEOUT) continue;
         if (n <= 0) {
             esp_ota_abort(h);
+            s_ota_active = false;
             return ESP_FAIL;
         }
         if ((err = esp_ota_write(h, buf, n)) != ESP_OK) {
             esp_ota_abort(h);
+            s_ota_active = false;
             httpd_resp_set_status(req, "500 Internal Server Error");
             return httpd_resp_sendstr(req, "Schreibfehler");
         }
@@ -351,6 +376,7 @@ static esp_err_t h_ota(httpd_req_t *req)
     }
     if ((err = esp_ota_end(h)) != ESP_OK || (err = esp_ota_set_boot_partition(part)) != ESP_OK) {
         ESP_LOGE(TAG, "OTA: %s", esp_err_to_name(err));
+        s_ota_active = false;
         httpd_resp_set_status(req, "500 Internal Server Error");
         return httpd_resp_sendstr(req, "Image ungueltig");
     }

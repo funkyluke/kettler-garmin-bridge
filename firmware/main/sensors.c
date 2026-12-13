@@ -157,6 +157,11 @@ static void sensors_task(void *arg)
     }
 }
 
+int64_t sensors_last_pedal_us(void)
+{
+    return s_last_edge_us;
+}
+
 void sensors_get(sensors_snapshot_t *out)
 {
     portENTER_CRITICAL(&s_mux);

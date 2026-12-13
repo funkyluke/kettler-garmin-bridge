@@ -41,4 +41,6 @@ Pins und WLAN-Zugang über `idf.py menuconfig` → *Kettler Bridge* (Standard: R
 
 Status-LED: kurzes Blitzen alle 2 s = wartet, 1 Hz = nur HF verbunden, Dauerlicht = Uhr als Sensor verbunden (kurz aus alle 2 s: zusätzlich HF).
 
+**Standby:** Nach 5 min ohne Kurbelsignal schaltet die Bridge WLAN und Bluetooth ab (LED aus), der nächste Tritt weckt sie. Nicht während HF-Test, Firmware-Update oder solange ein Gerät im Bridge-WLAN ist. Zeit über `menuconfig` → `KB_STANDBY_S` (0 = aus).
+
 Firmware-Updates gehen danach per Weboberfläche (`build/kettler_garmin_bridge.bin` hochladen).
