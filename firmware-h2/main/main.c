@@ -14,6 +14,7 @@
 #include <string.h>
 #include "driver/gpio.h"
 #include "driver/uart.h"
+#include "esp_bt.h"
 #include "esp_log.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
@@ -208,6 +209,16 @@ static int gap_event(struct ble_gap_event *ev, void *arg)
         if (ble_hs_adv_parse_fields(&f, ev->disc.data, ev->disc.length_data) != 0 || !adv_matches(&f)) {
             return 0;
         }
+        /* Nur auf verbindbares Advertising reagieren (nicht Scan-Response / nicht verbindbar) */
+        if (ev->disc.event_type != BLE_HCI_ADV_RPT_EVTYPE_ADV_IND &&
+            ev->disc.event_type != BLE_HCI_ADV_RPT_EVTYPE_DIR_IND) {
+            static int64_t last_log;
+            if (esp_timer_get_time() - last_log > 5000000) {
+                last_log = esp_timer_get_time();
+                ESP_LOGI(TAG, "HF-Quelle sichtbar, aber Paket-Typ %d (nicht verbindbar), warte", ev->disc.event_type);
+            }
+            return 0;
+        }
         s_peer_name[0] = 0;
         if (f.name && f.name_len) {
             size_t n = f.name_len < sizeof(s_peer_name) - 1 ? f.name_len : sizeof(s_peer_name) - 1;
@@ -216,8 +227,18 @@ static int gap_event(struct ble_gap_event *ev, void *arg)
         }
         ble_gap_disc_cancel();
         s_state = ST_CONNECTING;
-        ESP_LOGI(TAG, "HF-Quelle gefunden (%s), verbinde", s_peer_name);
-        int rc = ble_gap_connect(s_own_addr_type, &ev->disc.addr, 10000, NULL, gap_event, NULL);
+        const uint8_t *a = ev->disc.addr.val;
+        ESP_LOGI(TAG, "HF-Quelle gefunden (%s, %02x:%02x:%02x:%02x:%02x:%02x Typ %d, RSSI %d), verbinde",
+                 s_peer_name, a[5], a[4], a[3], a[2], a[1], a[0], ev->disc.addr.type, ev->disc.rssi);
+        /* Explizite Parameter: 30-50 ms Intervall, 4 s Supervision, Scan 100 % waehrend des Aufbaus */
+        struct ble_gap_conn_params cp = {
+            .scan_itvl = 0x0010, .scan_window = 0x0010,
+            .itvl_min = 24, .itvl_max = 40, .latency = 0,
+            .supervision_timeout = 400,
+            .min_ce_len = 0, .max_ce_len = 0,
+        };
+        vTaskDelay(pdMS_TO_TICKS(50));   /* Scan sauber beenden lassen */
+        int rc = ble_gap_connect(s_own_addr_type, &ev->disc.addr, 15000, &cp, gap_event, NULL);
         if (rc) {
             ESP_LOGW(TAG, "connect: %d", rc);
             s_state = ST_SEARCH;
@@ -238,7 +259,9 @@ static int gap_event(struct ble_gap_event *ev, void *arg)
             ESP_LOGI(TAG, "verbunden, suche HR-Service");
             ble_gattc_disc_svc_by_uuid(s_conn, BLE_UUID16_DECLARE(UUID_SVC_HRS), svc_disc, NULL);
         } else {
-            ESP_LOGW(TAG, "Verbindung fehlgeschlagen: %d", ev->connect.status);
+            ESP_LOGW(TAG, "Verbindung fehlgeschlagen: %d%s", ev->connect.status,
+                     ev->connect.status == BLE_HS_ETIMEOUT ? " (Uhr hat nicht geantwortet)" :
+                     ev->connect.status == BLE_HS_HCI_ERR(0x3E) ? " (Verbindung nicht zustande gekommen)" : "");
             s_state = ST_SEARCH;
             start_scan();
         }
@@ -278,6 +301,9 @@ static void start_scan(void)
 
 static void on_sync(void)
 {
+    /* SuperMini-Antenne ist klein: Sendeleistung hoch (Default ist niedriger) */
+    esp_err_t te = esp_ble_tx_power_set(ESP_BLE_PWR_TYPE_DEFAULT, ESP_PWR_LVL_P9);
+    ESP_LOGI(TAG, "TX-Leistung +9 dBm: %s", esp_err_to_name(te));
     ble_hs_util_ensure_addr(0);
     ble_hs_id_infer_auto(0, &s_own_addr_type);
     start_scan();
