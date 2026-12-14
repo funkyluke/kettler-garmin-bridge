@@ -12,3 +12,6 @@ esp_err_t hr_uart_init(void);
 const char *hr_uart_status(void);   /* Klartext fuer die Weboberflaeche */
 bool hr_uart_active(void);          /* H2 meldet HF aktiv und ist nicht verstummt */
 uint32_t hr_uart_count(void);       /* empfangene HR-Zeilen */
+
+/* Standby: H2 ueber EN abschalten (true) bzw. wieder starten */
+void hr_uart_set_standby(bool standby);

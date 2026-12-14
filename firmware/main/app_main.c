@@ -36,6 +36,9 @@ static void standby_task(void *arg)
                 ESP_LOGI(TAG, "%d s kein Trittsignal -> Standby", CONFIG_KB_STANDBY_S);
                 s_standby = true;
                 ble_set_standby(true);
+#if CONFIG_KB_HR_SOURCE_UART
+                hr_uart_set_standby(true);
+#endif
                 web_wifi_standby(true);
             }
         } else if (pedal > active_since && now - pedal < 2000000) {
@@ -44,6 +47,9 @@ static void standby_task(void *arg)
             active_since = now;
             web_wifi_standby(false);
             ble_set_standby(false);
+#if CONFIG_KB_HR_SOURCE_UART
+            hr_uart_set_standby(false);
+#endif
         }
     }
 }

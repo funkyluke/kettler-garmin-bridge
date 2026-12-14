@@ -25,6 +25,13 @@ menu "Kettler Bridge"
         int "GPIO UART-RX vom H2"
         default 4
         depends on KB_HR_SOURCE_UART
+    config KB_GPIO_H2_EN
+        int "GPIO an EN (RST) des H2 (-1 = nicht verdrahtet)"
+        default 3
+        depends on KB_HR_SOURCE_UART
+        help
+            Open-Drain. Der C3 startet den H2 nach dem eigenen Start sauber,
+            haelt ihn im Standby aus und startet ihn neu, wenn er sich nicht meldet.
     config KB_HR_FIRST
         depends on !KB_HR_SOURCE_UART
         bool "HF zuerst: eigene HF-Verbindung zur Uhr vor dem Sensor-Advertising (Experiment)"

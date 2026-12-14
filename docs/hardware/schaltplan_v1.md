@@ -81,7 +81,7 @@ Ansicht von oben (Bauteilseite), USB-C zeigt nach oben. Die Beschriftung auf der
    (frei)    6 ──┤           ├── G     R2   ◄ GND
 HR_OUT ►     7 ──┤  ESP32-C3 ├── 3.3   R3   ◄ 3,3 V vom TPSM
 (LED)        8 ──┤  SuperMini├── 4     R4   ◄ HR_UART vom H2 (GPIO14)
-(BOOT)       9 ──┤           ├── 3     R5
+(BOOT)       9 ──┤           ├── 3     R5   ► H2_EN (Draht an RST-Pad des H2)
 Reed ►      10 ──┤           ├── 2     R6
 (RX)        20 ──┤           ├── 1     R7
 (TX)        21 ──┤           ├── 0     R8   ◄ Schleifer
@@ -98,6 +98,7 @@ Reed ►      10 ──┤           ├── 2     R6
 | Reed (Drehzahl) | 10 | 10 | L6 | R1, D1, C1 |
 | Status-LED | 8 | 8 | L4 | schon auf dem Board, nichts anschließen |
 | HF vom H2 (UART1 RX) | 4 | 4 | R4 | H2 GPIO14 (H2 rechts Pos. 4) |
+| H2 EN steuern (Open-Drain) | 3 | 3 | R5 | separater Draht an RST-Tasterpad des H2 (Seite, die beim Drücken auf GND geht) |
 
 ## ESP32-H2 SuperMini (HF-Empfänger, seitlich angeklappt)
 
@@ -111,11 +112,13 @@ Alle Verbindungen liegen in der **rechten** Reihe. Beide Boards haben dort oben 
 | 2 | G | GND | ja |
 | 3 | 3.3 | 3V3 | ja (H2 läuft vom TPSM mit, ~20–30 mA) |
 | 4 | GPIO4 | GPIO14 | ja, Daten H2 → C3 |
-| 5 | GPIO3 | GPIO13 (blaue LED) | nein |
+| 5 | GPIO3 | GPIO13 (blaue LED) | **nicht stecken**; C3-GPIO3 geht per Draht an EN (RST-Pad) des H2 |
 | 6 | GPIO2 | GPIO12 | nein |
 | 7 | GPIO1 | GPIO11 | nein |
 | 8 | GPIO0 (Schleifer!) | GPIO10 | **nein** |
 | 9 | – | GPIO9 (BOOT) | – |
+
+Der C3 steuert über GPIO3 den EN des H2: Er gibt ihn erst nach dem eigenen Start frei (sonst bleibt der H2 beim langsamen Anstieg der 3,3 V hängen), hält ihn im Standby aus und startet ihn neu, wenn er sich 10 s nicht meldet oder 90 s beim Verbinden hängt. Das richtige Pad hat im Ruhezustand 3,3 V und beim Drücken 0 V.
 
 Also nur Pos. 2–4 bestücken (3-polige Stiftleiste), linke Reihe des H2 frei. Beim Flashen per USB das 13-V-Netzteil abziehen (wie beim C3). Wird der H2 beim Klappen so gedreht, dass seine Reihe gespiegelt liegt, vor dem Löten die Positionen nachmessen: GND auf G, 3V3 auf 3.3.
 
