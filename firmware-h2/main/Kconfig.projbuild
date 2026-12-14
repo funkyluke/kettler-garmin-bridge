@@ -1,0 +1,17 @@
+menu "Kettler HR Receiver"
+    config HRR_UART_TX_GPIO
+        int "UART-TX zum C3 (GPIO)"
+        default 10
+    config HRR_UART_BAUD
+        int "Baudrate"
+        default 115200
+    config HRR_LED_GPIO
+        int "Status-LED (GPIO, -1 = keine)"
+        default 13
+    config HRR_LED_ACTIVE_LOW
+        bool "LED ist aktiv low"
+        default n
+    config HRR_NAME_PREFIX
+        string "Nur HF-Quellen verbinden, deren Name so beginnt (leer = erste mit HF-Service)"
+        default ""
+endmenu
