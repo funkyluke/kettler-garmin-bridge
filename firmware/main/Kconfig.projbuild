@@ -14,7 +14,19 @@ menu "Kettler Bridge"
     config KB_LED_ACTIVE_LOW
         bool "Status-LED ist aktiv low"
         default y
+    config KB_HR_SOURCE_UART
+        bool "HF kommt vom ESP32-H2 per UART (statt eigener BLE-HF-Suche)"
+        default y
+        help
+            Fenix 6X: Ein Chip kann nicht gleichzeitig Sensor fuer die Uhr sein und
+            ihre HF empfangen. Ein aufgesteckter ESP32-H2 (firmware-h2) empfaengt die HF
+            und schickt Zeilen "HR <bpm>" / "ST <code> <text>" mit 115200 Baud.
+    config KB_GPIO_HR_UART_RX
+        int "GPIO UART-RX vom H2"
+        default 4
+        depends on KB_HR_SOURCE_UART
     config KB_HR_FIRST
+        depends on !KB_HR_SOURCE_UART
         bool "HF zuerst: eigene HF-Verbindung zur Uhr vor dem Sensor-Advertising (Experiment)"
         default n
         help

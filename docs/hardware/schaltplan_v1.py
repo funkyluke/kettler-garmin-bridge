@@ -48,11 +48,30 @@ d.add(elm.Line().at(mcu.L10).left(1.2)); d.add(elm.Tag(width=1.6).left().label('
 d.add(elm.Line().at(mcu.L8).left(0.6)); d.add(elm.Label().label('Onboard-LED', loc='left'))
 d.add(elm.Line().at(mcu.L9).left(0.6)); d.add(elm.Label().label('BOOT-Taste', loc='left'))
 for n in ['5','6','20','21']: d.add(elm.NoConnect().at(getattr(mcu,'L'+n)))
-for n in ['4','3','2','1']: d.add(elm.NoConnect().at(getattr(mcu,'R'+n)))
+for n in ['3','2','1']: d.add(elm.NoConnect().at(getattr(mcu,'R'+n)))
+d.add(elm.Line().at(mcu.R4).right(1.2)); d.add(elm.Tag(width=1.9).right().label('HR_UART'))
 d.add(elm.NoConnect().at(mcu.R5V)); d.add(elm.Label().at(mcu.R5V).label('      frei lassen', loc='right'))
 d.add(elm.Line().at(mcu.R0).right(1.2)); d.add(elm.Tag(width=1.6).right().label('WIPER'))
 d.add(elm.Line().at(mcu.RG).right(1.2)); d.add(elm.Tag(width=1.6).right().label('GND'))
 d.add(elm.Line().at(mcu.R33).right(1.2)); d.add(elm.Tag(width=1.6).right().label('+3V3'))
+
+# ---------- ESP32-H2 SuperMini (HF-Empfänger, seitlich angeklappt) ----------
+X2 = 35
+d.add(elm.Label().at((X2-2, 1.8)).label('ESP32-H2 SuperMini (Draufsicht, USB-C oben)', loc='right', fontsize=13))
+hl = ['13','TX','RX','0','1','2','3','4','5']
+hr = ['5V','GND','3V3','14','13','12','11','10','9']
+hp = []
+for i, n in reversed(list(enumerate(hl))): hp.append(elm.IcPin(name=(n if not n.isdigit() else 'GPIO'+n), pin='L%d'%(i+1), side='left', anchorname='HL%d'%(i+1)))
+for i, n in reversed(list(enumerate(hr))): hp.append(elm.IcPin(name=(n if not n.isdigit() else 'GPIO'+n), pin='R%d'%(i+1), side='right', anchorname='HR%d'%(i+1)))
+h2 = d.add(elm.Ic(pins=hp, w=6.5, pinspacing=0.8, edgepadW=.5).at((X2, mcu.L5[1])).anchor('HL1').theta(0))
+d.add(elm.Label().at((h2.center[0], mcu.center[1]+4.0)).label('U3  ESP32-H2 SuperMini   [USB-C]'))
+d.add(elm.Line().at(h2.HR2).right(1.2)); d.add(elm.Tag(width=1.6).right().label('GND'))
+d.add(elm.Line().at(h2.HR3).right(1.2)); d.add(elm.Tag(width=1.6).right().label('+3V3'))
+d.add(elm.Line().at(h2.HR4).right(1.2)); d.add(elm.Tag(width=1.9).right().label('HR_UART'))
+d.add(elm.Label().at((h2.HR4[0]+3.4, h2.HR4[1])).label('UART-TX 115200', loc='right', fontsize=9))
+for i in [1,5,6,7,8,9]: d.add(elm.NoConnect().at(getattr(h2,'HR%d'%i)))
+for i in range(1,10): d.add(elm.NoConnect().at(getattr(h2,'HL%d'%i)))
+d.add(elm.Label().at((X2-1.5, Y0-8.3)).label('Linke Reihe: keine Stifte bestücken.\nRechte Reihe: nur Pos. 2–4 (GND, 3V3, GPIO14)\nauf C3 Pos. 2–4 (G, 3.3, GPIO4) stecken.\n5V nicht verbinden.', loc='right', fontsize=9))
 
 # ---------- Eingänge ----------
 Y = -9.5
@@ -82,7 +101,7 @@ d.add(elm.Tag(width=1.6).at((1.6,Y-7.5)).left().label('HR_OUT'))
 d.add(elm.ResistorIEC().at((1.6,Y-7.5)).right().label('R4\n1 k'))
 d.add(elm.Dot(open=True).label('E-PULSE\n(Signalpin, parallel zur Klinke)', loc='right'))
 
-d.add(elm.Label().at((0,Y-10.4)).label('Kettler-Garmin-Bridge · Schaltplan v1 · 13.12.2026 · Motor (rot/schwarz) und Trimmpoti (grau/orange) nicht anschließen', loc='right', fontsize=9))
+d.add(elm.Label().at((0,Y-10.4)).label('Kettler-Garmin-Bridge · Schaltplan v1 · 14.12.2026 · Motor (rot/schwarz) und Trimmpoti (grau/orange) nicht anschließen', loc='right', fontsize=9))
 d.add(elm.Label().at((0,Y-11)).label('Netze mit gleichem Namen (Fähnchen, +3V3, Masse) sind verbunden. GND/Masse = Kettler-GND (7806 Mitte, Reed braun, Pot− gelb).', loc='right', fontsize=9))
 import sys, os; out = sys.argv[1] if len(sys.argv) > 1 else '.'
 for ext in ('svg', 'pdf'): d.save(os.path.join(out, 'schaltplan_v1.' + ext))

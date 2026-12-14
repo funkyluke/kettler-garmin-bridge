@@ -80,7 +80,7 @@ Ansicht von oben (Bauteilseite), USB-C zeigt nach oben. Die Beschriftung auf der
    (frei)    5 ──┤           ├── 5V    R1   (frei lassen)
    (frei)    6 ──┤           ├── G     R2   ◄ GND
 HR_OUT ►     7 ──┤  ESP32-C3 ├── 3.3   R3   ◄ 3,3 V vom TPSM
-(LED)        8 ──┤  SuperMini├── 4     R4
+(LED)        8 ──┤  SuperMini├── 4     R4   ◄ HR_UART vom H2 (GPIO14)
 (BOOT)       9 ──┤           ├── 3     R5
 Reed ►      10 ──┤           ├── 2     R6
 (RX)        20 ──┤           ├── 1     R7
@@ -97,17 +97,39 @@ Reed ►      10 ──┤           ├── 2     R6
 | HF-Ausgang | 7 | 7 | L3 | R4 1 k → E-PULSE |
 | Reed (Drehzahl) | 10 | 10 | L6 | R1, D1, C1 |
 | Status-LED | 8 | 8 | L4 | schon auf dem Board, nichts anschließen |
+| HF vom H2 (UART1 RX) | 4 | 4 | R4 | H2 GPIO14 (H2 rechts Pos. 4) |
+
+## ESP32-H2 SuperMini (HF-Empfänger, seitlich angeklappt)
+
+Ein Chip kann bei der Fenix nicht gleichzeitig Sensor sein und ihre HF empfangen. Der H2 (Firmware `firmware-h2/`) verbindet sich mit der HF-Übertragung der Uhr und schickt sie per UART an den C3 (115200 8N1, Zeilen `HR <bpm>` und `ST <code> <text>`). Pulsausgabe, Begrenzung, Testmodus und Weboberfläche bleiben auf dem C3.
+
+Alle Verbindungen liegen in der **rechten** Reihe. Beide Boards haben dort oben 5V/GND/3V3 in derselben Reihenfolge, der H2 wird nur mit der rechten Reihe auf die rechte Reihe des C3 gesteckt und zur Seite geklappt.
+
+| Pos. rechts (von USB) | C3 | H2 | verbinden |
+|---|---|---|---|
+| 1 | 5V | 5V | **nein** (Stift weglassen) |
+| 2 | G | GND | ja |
+| 3 | 3.3 | 3V3 | ja (H2 läuft vom TPSM mit, ~20–30 mA) |
+| 4 | GPIO4 | GPIO14 | ja, Daten H2 → C3 |
+| 5 | GPIO3 | GPIO13 (blaue LED) | nein |
+| 6 | GPIO2 | GPIO12 | nein |
+| 7 | GPIO1 | GPIO11 | nein |
+| 8 | GPIO0 (Schleifer!) | GPIO10 | **nein** |
+| 9 | – | GPIO9 (BOOT) | – |
+
+Also nur Pos. 2–4 bestücken (3-polige Stiftleiste), linke Reihe des H2 frei. Beim Flashen per USB das 13-V-Netzteil abziehen (wie beim C3). Wird der H2 beim Klappen so gedreht, dass seine Reihe gespiegelt liegt, vor dem Löten die Positionen nachmessen: GND auf G, 3V3 auf 3.3.
 
 ## Firmware-Eckdaten
 - Drehzahl: 1 Impuls/Umdrehung, Zeitabstand → U/min; Geschwindigkeit = U/min × 9,5/60 km/h.
 - Stufe: Schleiferspannung (mV) → nächstgelegener gelernter Wert (16 Stützstellen, NVS), Hysterese.
 - Leistung an Garmin: P = 0,50 W × U/min × Stufe (BLE Cycling Power), dazu CSC (Speed/Cadence).
-- HF: BLE-HRS-Client zur Fenix (HF-Übertragung an), Ausgabe 10 ms/Schlag an E-PULSE, Deckel 195 bpm.
+- HF: ESP32-H2 empfängt die HF-Übertragung der Fenix (BLE HRS) und schickt sie per UART an den C3 (GPIO4); Ausgabe 10 ms/Schlag an E-PULSE, Deckel 195 bpm.
 
 ## Teileliste
 | # | Teil | Zweck | ca. Preis |
 |---|---|---|---|
 | 1 | ESP32-C3 SuperMini | MCU, BLE, WLAN | vorhanden |
+| 1b | ESP32-H2 SuperMini + 3-pol. Stiftleiste | HF-Empfänger | vorhanden |
 | 2 | U1 TI TPSM84203EAB (3,3 V/1,5 A, TO-220-Bauform) | Buck 13 V → 3,3 V | vorhanden |
 | 3 | PTC-Sicherung 250 mA; C3 10 µF/50 V X7R (Keramik); C5, C6 je 47 µF/10 V X5R/X7R (Keramik, z. B. 1206/1210) | Absicherung, Ein-/Ausgangskondensatoren U1 (Pflicht laut Datenblatt) | 1–2 € |
 | 4 | R1/R2 10 kΩ, R4 1 kΩ | Schutz/Filter | – |

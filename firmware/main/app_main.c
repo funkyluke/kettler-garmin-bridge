@@ -4,6 +4,7 @@
 #include "config.h"
 #include "sensors.h"
 #include "hr_out.h"
+#include "hr_uart.h"
 #include "ble.h"
 #include "web.h"
 #include "logbuf.h"
@@ -108,6 +109,9 @@ void app_main(void)
 
     ESP_ERROR_CHECK(sensors_init());
     ESP_ERROR_CHECK(hr_out_init());
+#if CONFIG_KB_HR_SOURCE_UART
+    ESP_ERROR_CHECK(hr_uart_init());
+#endif
     ESP_ERROR_CHECK(web_init());   /* WLAN zuerst, dann BLE (Koexistenz) */
     ESP_ERROR_CHECK(ble_init());
 #if CONFIG_KB_GPIO_LED >= 0

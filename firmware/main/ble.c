@@ -9,6 +9,7 @@
 #include "host/ble_hs.h"
 #include "host/util/util.h"
 #include "hr_out.h"
+#include "hr_uart.h"
 #include "nimble/nimble_port.h"
 #include "nimble/nimble_port_freertos.h"
 #include "sensors.h"
@@ -258,7 +259,9 @@ static int periph_gap_event(struct ble_gap_event *ev, void *arg)
                     ESP_LOGI(TAG, "Sensor-Gegenstelle %02x:%02x:%02x:%02x:%02x:%02x (Typ %d)",
                              a[5], a[4], a[3], a[2], a[1], a[0], d.peer_id_addr.type);
                 }
+#if !CONFIG_KB_HR_SOURCE_UART
                 hr_try_shared(ev->connect.conn_handle);
+#endif
             } else {
                 ble_gap_terminate(ev->connect.conn_handle, BLE_ERR_CONN_LIMIT);
             }
@@ -424,7 +427,7 @@ static int hr_svc_disc(uint16_t conn, const struct ble_gatt_error *err, const st
     return 0;
 }
 
-static void hr_try_shared(uint16_t conn)
+static __attribute__((unused)) void hr_try_shared(uint16_t conn)
 {
     if (s_hr_conn != BLE_HS_CONN_HANDLE_NONE || conn == s_shared_failed_conn) {
         return;
@@ -492,11 +495,17 @@ int ble_get_seen(ble_seen_t *out, int max)
 
 const char *ble_hr_status(void)
 {
+#if CONFIG_KB_HR_SOURCE_UART
+    return hr_uart_status();
+#endif
     return s_hr_status;
 }
 
 uint32_t ble_hr_notify_count(void)
 {
+#if CONFIG_KB_HR_SOURCE_UART
+    return hr_uart_count();
+#endif
     return s_hr_notifies;
 }
 
@@ -630,6 +639,9 @@ static int central_gap_event(struct ble_gap_event *ev, void *arg)
 
 static void start_scan(void)
 {
+#if CONFIG_KB_HR_SOURCE_UART
+    return;     /* HF kommt vom H2, kein Scan noetig (mehr Funkzeit fuer WLAN + Sensor) */
+#endif
     if (s_standby || ble_gap_disc_active()) {
         return;
     }
@@ -723,6 +735,9 @@ bool ble_sensor_connected(void)
 
 bool ble_hr_connected(void)
 {
+#if CONFIG_KB_HR_SOURCE_UART
+    return hr_uart_active();
+#endif
     return s_hr_active;
 }
 

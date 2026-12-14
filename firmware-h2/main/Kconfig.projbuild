@@ -1,7 +1,7 @@
 menu "Kettler HR Receiver"
     config HRR_UART_TX_GPIO
-        int "UART-TX zum C3 (GPIO)"
-        default 10
+        int "UART-TX zum C3 (GPIO, rechte Reihe Pos. 4 = GPIO14 -> C3 GPIO4)"
+        default 14
     config HRR_UART_BAUD
         int "Baudrate"
         default 115200
