@@ -32,7 +32,6 @@ void ble_store_config_init(void);
 #define UUID_CHR_HR_MEAS    0x2A37
 #define UUID_DSC_CCCD       0x2902
 
-#define APPEARANCE_CYCLING_POWER 0x0484
 #define SENSOR_LOC_OTHER    0
 
 static uint8_t s_own_addr_type;
@@ -314,8 +313,9 @@ static void start_advertising(void)
     }
     struct ble_hs_adv_fields f = { 0 };
     f.flags = BLE_HS_ADV_F_DISC_GEN | BLE_HS_ADV_F_BREDR_UNSUP;
-    f.appearance = APPEARANCE_CYCLING_POWER;
-    f.appearance_is_present = 1;
+    /* Keine Appearance mehr: mit "Cycling Power" zeigte die Fenix die Bridge nur bei der
+     * Leistungsmesser-Suche, nicht bei Geschw./Trittfrequenz. Die Uhr soll anhand der
+     * Dienst-UUIDs (CPS + CSC) entscheiden. */
     ble_uuid16_t uuids[] = { BLE_UUID16_INIT(UUID_SVC_CPS), BLE_UUID16_INIT(UUID_SVC_CSC) };
     f.uuids16 = uuids;
     f.num_uuids16 = 2;
@@ -758,7 +758,7 @@ esp_err_t ble_init(void)
 
     ble_svc_gap_init();
     ble_svc_gatt_init();
-    ble_svc_gap_device_appearance_set(APPEARANCE_CYCLING_POWER);
+    ble_svc_gap_device_appearance_set(0x0480);  /* Generic Cycling */
     ESP_ERROR_CHECK(ble_gatts_count_cfg(s_gatt_svcs));
     ESP_ERROR_CHECK(ble_gatts_add_svcs(s_gatt_svcs));
     ble_store_config_init();
