@@ -35,6 +35,7 @@ static adc_channel_t s_ch_wiper;
 
 static sensors_snapshot_t s_snap;
 static float s_wheel_frac;
+static int64_t s_prev_sample_us;
 
 static inline uint16_t to_1024(int64_t us)
 {
@@ -139,14 +140,23 @@ static void sensors_task(void *arg)
         s.crank_revs = revs;
         s.crank_time = to_1024(last);
 
-        /* virtuelles Rad: Strecke aus Kettler-Geschwindigkeit */
-        float m_per_tick = s.speed_kmh / 3.6f * (SAMPLE_PERIOD_MS / 1000.0f);
-        s_wheel_frac += m_per_tick * 1000.0f / (float)g_cfg.wheel_mm;
-        if (s_wheel_frac >= 1.0f) {
-            uint32_t whole = (uint32_t)s_wheel_frac;
-            s.wheel_revs += whole;
-            s_wheel_frac -= (float)whole;
-            s.wheel_time = to_1024(now);
+        /* virtuelles Rad: Strecke aus Kettler-Geschwindigkeit. Der Zeitpunkt der Radumdrehung
+         * wird innerhalb des Abtastintervalls interpoliert, sonst schwankt die Geschwindigkeit
+         * an der Uhr um bis zu +-1 Abtastperiode pro Umdrehung (~0,8 s bei 9,5 km/h). */
+        int64_t dt_us = s_prev_sample_us ? (now - s_prev_sample_us) : SAMPLE_PERIOD_MS * 1000;
+        s_prev_sample_us = now;
+        float inc = s.speed_kmh / 3.6f * ((float)dt_us / 1.0e6f) * 1000.0f / (float)g_cfg.wheel_mm;
+        if (inc > 0.0f) {
+            s_wheel_frac += inc;
+            if (s_wheel_frac >= 1.0f) {
+                uint32_t whole = (uint32_t)s_wheel_frac;
+                s.wheel_revs += whole;
+                s_wheel_frac -= (float)whole;
+                /* letzte ganze Umdrehung lag s_wheel_frac/inc Intervalle vor "jetzt" */
+                int64_t ev = now - (int64_t)((s_wheel_frac / inc) * (float)dt_us);
+                s.wheel_time = to_1024(ev);
+                s.wheel_time_2048 = (uint16_t)((ev * 2048) / 1000000);
+            }
         }
 
         portENTER_CRITICAL(&s_mux);

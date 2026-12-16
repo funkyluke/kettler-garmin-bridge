@@ -128,7 +128,7 @@ static int chr_read_cb(uint16_t conn, uint16_t attr, struct ble_gatt_access_ctxt
     uint16_t uuid = ble_uuid_u16(ctxt->chr->uuid);
     switch (uuid) {
     case UUID_CHR_CP_FEAT: {
-        uint32_t feat = (1u << 3);  /* Crank Revolution Data Supported */
+        uint32_t feat = (1u << 2) | (1u << 3);  /* Wheel + Crank Revolution Data Supported */
         return os_mbuf_append(ctxt->om, &feat, sizeof(feat)) == 0 ? 0 : BLE_ATT_ERR_INSUFFICIENT_RES;
     }
     case UUID_CHR_CSC_FEAT: {
@@ -210,13 +210,16 @@ static void notify_task(void *arg)
         sensors_snapshot_t s;
         sensors_get(&s);
 
-        /* Cycling Power Measurement: flags, power, crank revs, last crank event */
-        uint8_t cp[8];
-        put_u16(cp, 0x0020);  /* Crank Revolution Data Present */
+        /* Cycling Power Measurement: flags, power, wheel revs (u32) + last wheel event (1/2048 s),
+         * crank revs + last crank event (1/1024 s) */
+        uint8_t cp[14];
+        put_u16(cp, 0x0010 | 0x0020);  /* Wheel + Crank Revolution Data Present */
         int16_t pw = (int16_t)(s.power_w + 0.5f);
         put_u16(cp + 2, (uint16_t)pw);
-        put_u16(cp + 4, s.crank_revs);
-        put_u16(cp + 6, s.crank_time);
+        put_u32(cp + 4, s.wheel_revs);
+        put_u16(cp + 8, s.wheel_time_2048);
+        put_u16(cp + 10, s.crank_revs);
+        put_u16(cp + 12, s.crank_time);
         notify_all(s_cp_meas_handle, cp, sizeof(cp));
 
         /* CSC Measurement: flags, wheel revs (u32), wheel time, crank revs, crank time */

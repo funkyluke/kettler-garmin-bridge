@@ -11,7 +11,8 @@ typedef struct {
     uint16_t crank_revs;  /* kumulativ, fuer BLE (laeuft ueber) */
     uint16_t crank_time;  /* Zeit des letzten Kurbel-Ereignisses, 1/1024 s */
     uint32_t wheel_revs;  /* kumulativ, virtuelles Rad fuer CSC */
-    uint16_t wheel_time;  /* Zeit des letzten Rad-Ereignisses, 1/1024 s */
+    uint16_t wheel_time;  /* Zeit des letzten Rad-Ereignisses, 1/1024 s (CSC) */
+    uint16_t wheel_time_2048; /* dasselbe in 1/2048 s (Cycling Power) */
     int wiper_mv;         /* Schleiferspannung, roh */
     float wiper_filt_mv;  /* Schleiferspannung, gefiltert (Basis der Stufenerkennung) */
 } sensors_snapshot_t;
